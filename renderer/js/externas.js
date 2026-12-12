@@ -8,6 +8,7 @@ import { h, base, corta, NS } from './dom.js';
 import { icono, fichaAgente } from './iconos.js';
 import { monograma } from './apps-core.js';
 import { S, duracion } from './strings.js';
+import { formatoUsd } from './uso-core.js';
 import { confirmar } from './dialogo.js';
 import { pedidoDe } from './missionmap.js';
 import { desdeEstado } from './prioridad-core.js';
@@ -19,7 +20,7 @@ const ZONA = { izq: 92, arriba: 58, der: 16, abajo: 84 };    // rail, top bar an
 const MAX_MOSTRADAS = 60;                                    // entries drawn per card
 
 export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, agentes, guardadas = [], espacioActivo = () => 1, ocupadas = () => [],
-  z = () => 1, usados = () => [], alCambiar = () => {}, alGuardar = () => {}, alFoco = () => {}, avisar = () => {}, notificar = () => {}, alNueva = () => {}, alCaja = () => {}, dictar = () => {}, pararDictado = () => {} }) {
+  z = () => 1, usados = () => [], alCambiar = () => {}, alGuardar = () => {}, alFoco = () => {}, avisar = () => {}, notificar = () => {}, alNueva = () => {}, alCaja = () => {}, alQuitada = () => {}, alFila = () => {}, dictar = () => {}, pararDictado = () => {} }) {
   const tarjetas = [];
   const memoria = new Map(guardadas.map((g) => [g.id, { caja: { ...g.caja }, espacio: g.espacio, nombre: g.nombre || '', fija: true, equipo: g.equipo || null }]));   // sessionId → where its card was left
   let items = [], previa = null, enfocada = null;
@@ -97,6 +98,16 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
       else nodos.push(h('div', { class: 'v-h' + (e.ok === false ? ' mal' : e.ok === true ? ' bien' : ' en-curso') }, h('span', { class: 'v-punto' }, '●'), h('span', { class: 'v-t' }, e.t)));
     }
     if (!es.length) nodos.push(h('div', { class: 'v-vacio' }, S.externas.sinActividad));
+    const subs = Array.isArray(c.subagentes) ? c.subagentes : [];
+    if (subs.length) {   // sub-agents this Claude launched (Agent tool): one row each, pinned to the bottom of the live view
+      const vivos = subs.filter((x) => !x.fin).length;
+      nodos.push(h('div', { class: 'v-subs', role: 'status', 'aria-label': S.externas.subagentes(vivos, subs.length) },
+        h('div', { class: 'v-subs-t' }, S.externas.subagentes(vivos, subs.length)),
+        ...subs.map((x) => h('div', { class: 'v-sub' + (x.fin ? ' fin' : ''), title: [x.desc, x.tipo, x.modelo].filter(Boolean).join(' · ') },
+          h('span', { class: 'v-punto' }, x.fin ? '✓' : '●'), h('span', { class: 'v-t' }, x.desc),
+          x.modelo ? h('span', { class: 'v-sub-m' }, x.modelo) : '',
+          h('time', { class: 'v-sub-d', 'data-desde': String(x.desde) }, x.fin ? S.externas.subListo : duracion(Date.now() - x.desde))))));
+    }
     const p = v && v.pedido;
     if (p) {
       const cuerpo = p.tipo === 'pregunta'
@@ -129,9 +140,16 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     c.ctxEl.textContent = S.externas.ctx(p); c.ctxEl.title = S.externas.ctxTitulo(Math.round(n / 1000), Math.round(w / 1000));
     c.ctxEl.classList.toggle('lleno', p >= 70);
   }
+  // Estimated API-equivalent cost of the session ("$1.23"); "≥" when only the recent part of the log was counted.
+  function pintarCosto(c) {
+    const v = c.vista, usd = v && v.costo;
+    c.costoEl.hidden = !(usd > 0);
+    if (c.costoEl.hidden) return;
+    c.costoEl.textContent = (v.costoParcial ? '≥' : '') + formatoUsd(usd); c.costoEl.title = S.externas.costoTitulo + (v.costoParcial ? ' ' + S.externas.costoParcial : '');
+  }
   function pintarResumen(c) {
     if (!c.resEl) return;
-    pintarCtx(c);
+    pintarCtx(c); pintarCosto(c);
     const ped = pedidoDe(c), ahora = lastLine(c);
     const linea = (el, rotulo, t) => { el.replaceChildren(h('b', {}, rotulo), t); el.title = t; el.hidden = !t; };
     linea(c.resPedEl, S.mapa.pedido, ped); linea(c.resAhoraEl, S.mapa.ahora, ahora);
@@ -201,6 +219,9 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     const e = estadoTarjeta(c, c.fin);
     c.el.dataset.estado = e;
     c.el.classList.toggle('terminada', !!c.fin);
+    const atascada = c.atascado === true && !c.fin && e === 'trabajando';   // stuck?: set by the main process (no transcript growth)
+    c.atascoEl.hidden = !atascada; c.el.classList.toggle('atascada', atascada);
+    if (atascada) c.atascoEl.title = S.atasco.titulo(ajustes().atasco ?? 10);
     c.chip.lastChild.textContent = etiquetaEstado(c);
     c.tiempoEl.dataset.desde = String(c.desde || '');
     c.tiempoEl.textContent = !c.fin && c.desde ? duracion(Date.now() - c.desde) : '';
@@ -217,7 +238,7 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     else { c.tareaEl.textContent = c.tarea && c.tipo !== 'pendiente' ? '· ' + c.tarea : ''; c.tareaEl.title = c.tarea || ''; c.tareaEl.hidden = !c.tarea || c.tipo === 'pendiente'; }
     c.el.setAttribute('aria-label', `${c.tipo === 'shell' ? (c.titulo || S.externas.shellEtiqueta) : c.nombre} · ${etiquetaEstado(c)}`);
     c.fuera.hidden = !!c.tipo; c.el.classList.toggle('sin-vista', !!c.tipo); c.el.dataset.tipo = c.tipo || 'claude';
-    c.ordEl.hidden = !puedeRecibir(c); c.roEl.hidden = !!c.tipo || puedeRecibir(c) || !!c.fin;
+    c.ordEl.hidden = !puedeRecibir(c); c.filaBtn.hidden = !puedeRecibir(c); c.roEl.hidden = !!c.tipo || puedeRecibir(c) || !!c.fin;
     c.lineaEl.hidden = !puedeEscribir(c); c.escEl.setAttribute('aria-label', S.externas.escribirAria(c.nombre));
     c.escEl.placeholder = c.tipo === 'pendiente' && c.confiar ? S.externas.confiarEscribir : S.externas.escribir;
     c.el.classList.toggle('con-ordenes', puedeEscribir(c));
@@ -355,7 +376,7 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     const tipo = x.tipo || '';
     const ag = tipo === 'shell' ? { nombre: 'Shell', color: '#8C8279' } : tipo === 'app' ? { nombre: x.nombre || 'App', color: '#6E8FB8' } : (agentes() || []).find((a) => a.id === 'claude') || { nombre: 'Claude Code', color: '#D97757' };
     const nombre = tipo === 'shell' ? (x.titulo || 'Shell') : tipo === 'app' ? (x.nombre || 'App') : tipo ? 'Claude' : elegirAlias(guardada && guardada.nombre, [...usados(), ...tarjetas.filter((t) => !t.tipo).map((t) => t.nombre)]);
-    const c = { id: x.id, n: x.n, tipo, titulo: x.titulo || '', proyecto, nombre, tarea: x.tarea || '', puedeOrdenes: !!x.puedeOrdenes, carpeta: x.carpeta, estado: x.estado, necesita: x.necesita, desde: tipo ? x.desde : desdeEstado(null, x), ventana: x.ventana, espera: x.espera || '', confiar: !!x.confiar, enCola: '',
+    const c = { id: x.id, n: x.n, tipo, subagentes: x.subagentes || [], titulo: x.titulo || '', proyecto, nombre, tarea: x.tarea || '', puedeOrdenes: !!x.puedeOrdenes, carpeta: x.carpeta, estado: x.estado, necesita: x.necesita, desde: tipo ? x.desde : desdeEstado(null, x), ventana: x.ventana, espera: x.espera || '', confiar: !!x.confiar, enCola: '',
       fin: null, fijada: !!(guardada && guardada.fija && tipo), caja, espacio, antes: null, vistaAntes: null, total: false, vista: null, pegado: true, agente: ag, yendo: false };
     c.equipo = (guardada && guardada.equipo) || null;   // team (group) this card belongs to, saved with the board
     c.numEl = h('span', { class: 'num-cab', hidden: true });
@@ -430,6 +451,8 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     c.sub = h('span', { class: 'sub' });
     c.wsEl = h('span', { class: 'ext-ws', hidden: true });
     c.ctxEl = h('span', { class: 'ext-ctx', hidden: true });
+    c.atascoEl = h('span', { class: 'insignia-atasco', hidden: true, role: 'status' }, S.atasco.insignia);   // working but its transcript has not grown for a while
+    c.costoEl = h('span', { class: 'ext-ctx ext-costo', hidden: true });
     c.tiempoEl = h('time', { class: 'ext-tiempo' });
     c.chip = h('span', { class: 'chip' }, h('i'), h('span', {}, ''));
     c.irEl = h('button', { class: 'b-cab b-ir', on: { click: (e) => { e.stopPropagation(); saltar(c); } } }, icono('externa', 14));
@@ -440,8 +463,9 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
       const r = await window.paddock.apps.minimizar(String(x.app || String(x.id).replace(/^ap-/, ''))).catch((er) => ({ ok: false, error: String((er && er.message) || er) }));
       if (!r || !r.ok) avisar(S.externas.fallo(r && r.error), 'mal'); else avisar(S.externas.minimizada(c.nombre), '', 3200);
     } } }, icono('minimizar', 14)) : '';
+    c.filaBtn = h('button', { class: 'b-cab b-fila', hidden: true, title: S.filas.menu, 'aria-label': S.filas.menu, on: { click: (e) => { e.stopPropagation(); alFila(c); } } }, icono('lista', 14));
     c.fuera = h('span', { class: 'ext-insignia', title: tipo === 'app' ? S.externas.fueraApp : S.externas.fuera }, icono('externa', 11));
-    c.cab = h('header', { class: 'cab' }, fichaAgente(ag, 18), c.numEl, c.nombreEl, c.tareaEl, c.fuera, c.ordEl, c.wsEl, c.sub, h('span', { class: 'hueco' }), c.ctxEl, c.tiempoEl, c.chip, h('span', { class: 'botones' }, c.minEl, c.irEl, c.cerrarEl));
+    c.cab = h('header', { class: 'cab' }, fichaAgente(ag, 18), c.numEl, c.nombreEl, c.tareaEl, c.fuera, c.ordEl, c.wsEl, c.sub, h('span', { class: 'hueco' }), c.atascoEl, c.costoEl, c.ctxEl, c.tiempoEl, c.chip, h('span', { class: 'botones' }, c.filaBtn, c.minEl, c.irEl, c.cerrarEl));
     c.vivo = h('div', { class: 'ext-vivo', role: 'log', 'aria-live': 'off', 'aria-label': S.externas.aria });
     // Big cards: what you asked and what it does now (same as the Pit wall), right under the header.
     c.resPedEl = h('div', { class: 'r-linea' }); c.resAhoraEl = h('div', { class: 'r-linea' });
@@ -479,6 +503,7 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     tarjetas.splice(tarjetas.indexOf(c), 1);
     c.el.remove(); if (c.cable) c.cable.remove(); if (c.pulso) c.pulso.remove();
     if (c.tipo || !c.fijada || c.fin) memoria.delete(c.id);
+    alQuitada(c);
     alCambiar(); alGuardar();
   }
 
@@ -506,6 +531,7 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
 
   // ---------- the list from the main process ----------
   function poner(lista) {
+    if (previa) { const antes = new Map(previa.map((y) => [y.id, y.atascado === true])); for (const x of lista) if (x.atascado === true && antes.get(x.id) === false) notificar((porId(x.id) || x).nombre, S.atasco.aviso(ajustes().atasco ?? 10), x.id); }   // once per episode
     for (const x of nuevasQueNecesitan(previa, lista)) notificar((porId(x.id) || x).nombre, S.externas.avisoNecesita(x.necesita), x.id);
     previa = lista; items = lista;
     for (const { de, a } of renombrarPendientes(tarjetas, lista)) {   // the pending card is the session now: same place, same card
@@ -521,7 +547,7 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
       const c = porId(x.id);
       if (!c) continue;
       if (c.fin) { c.fin = null; c.el.classList.remove('terminada'); }   // the same session came back
-      Object.assign(c, { n: x.n, titulo: x.titulo || '', proyecto: x.proyecto || x.carpeta || c.proyecto, tarea: x.tarea || '', puedeOrdenes: !!x.puedeOrdenes, carpeta: x.carpeta, estado: x.estado, necesita: x.necesita, desde: x.tipo ? x.desde : desdeEstado(c, x), ventana: x.ventana, espera: x.espera || '' });
+      Object.assign(c, { n: x.n, subagentes: x.subagentes || [], titulo: x.titulo || '', proyecto: x.proyecto || x.carpeta || c.proyecto, tarea: x.tarea || '', puedeOrdenes: !!x.puedeOrdenes, carpeta: x.carpeta, estado: x.estado, atascado: x.atascado === true, necesita: x.necesita, desde: x.tipo ? x.desde : desdeEstado(c, x), ventana: x.ventana, espera: x.espera || '' });
       if (x.tipo === 'pendiente') { if (!x.confiar) c.confiando = false; c.confiar = !!x.confiar && !c.confiando; }
       pintarEstado(c); if (c.tipo) pintarShell(c); else if (c.vista) { c.vista.pedido = c.vista.pedido && x.estado === 'necesita' ? c.vista.pedido : null; pintarVista(c); }
       vaciarCola(c);
@@ -543,6 +569,7 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     for (const c of [...tarjetas]) {
       if (c.fin) { if (!c.fijada && ahora - c.fin >= GRACIA_MS) quitar(c); continue; }
       if (c.desde) c.tiempoEl.textContent = duracion(ahora - c.desde);
+      for (const t of c.vivo.querySelectorAll('.v-sub:not(.fin) .v-sub-d')) t.textContent = duracion(ahora - Number(t.dataset.desde));
     }
   }, 1000);
   window.paddock.externas.alCambiar(poner);
@@ -561,6 +588,8 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     serializar: () => [...memoria].filter(guardable).slice(-100).map(([id, m]) => ({ id, caja: { ...m.caja }, espacio: m.espacio, ...(m.nombre ? { nombre: m.nombre } : {}), ...(m.equipo ? { equipo: m.equipo } : {}) })),
     // auto: an automatic team (same project) does not pin the card, so it still goes away when its session ends.
     asignarEquipo: (c, equipoId, { auto = false } = {}) => { c.equipo = equipoId || null; if (c.equipo && !auto) c.fijada = true; recordar(c); alGuardar(); },
+    // A card that has a prompt queue is pinned (and saved) so the queue survives.
+    fijar: (c) => { c.fijada = true; recordar(c); alGuardar(); },
     mover: (c, x, y) => { c.caja = { ...c.caja, x: Math.round(x), y: Math.round(y) }; c.fijada = true; colocar(c); recordar(c); alGuardar(); },
     letra: (px) => tarjetas.forEach((c) => { c.vivo.style.fontSize = `${px}px`; }),
     ruedaPropia: (e) => !!(enfocada && e.target.closest && e.target.closest('.consola') === enfocada.el && e.target.closest('.ext-vivo')),

@@ -164,3 +164,115 @@ test('the page only sends folders, names and choices: no command goes through th
   assert.match(main, /manejar\('worktree:ajustesGuardar'[\s\S]{0,900}showMessageBox/, 'a new setup command needs a native confirmation');
   assert.match(main, /manejar\('worktree:pr'[\s\S]{0,400}confirmarPush/, 'the PR push reuses the native push confirmation');
 });
+
+test('diff review: numstat parsing, renames, commits vs everything, path validation, size cap and no repo-controlled drivers', async (t) => {
+  assert.deepStrictEqual(W.parsearNumstat('1\t2\ta.txt\0-\t-\timg.png\0'), [
+    { ruta: 'a.txt', adds: 1, dels: 2, binario: false }, { ruta: 'img.png', adds: 0, dels: 0, binario: true }]);
+  assert.deepStrictEqual(W.parsearNumstat('0\t0\t\0viejo.txt\0nuevo.txt\0' + '3\t1\tz.txt\0'), [
+    { ruta: 'nuevo.txt', de: 'viejo.txt', adds: 0, dels: 0, binario: false }, { ruta: 'z.txt', adds: 3, dels: 1, binario: false }]);
+
+  const r = repoTemporal(); t.after(r.fin);
+  fs.writeFileSync(path.join(r.d, 'viejo.txt'), 'uno\ndos\ntres\ncuatro\ncinco\n'); r.g(r.d, 'add', '-A'); r.g(r.d, 'commit', '-q', '-m', 'v');
+  const c = await W.crearWorktree(r.d, 'feat', '', {});
+  assert.ok(c.ok, c.error);
+  conAutor(r.g, c.carpeta);
+  assert.strictEqual((await W.diffWorktree(r.d, 'commits')).ok, false, 'the main checkout is not a worktree');
+  assert.strictEqual((await W.diffWorktree(c.carpeta, 'commits')).archivos.length, 0, 'no commits: empty list');
+
+  r.g(c.carpeta, 'mv', 'viejo.txt', 'nuevo.txt'); fs.writeFileSync(path.join(c.carpeta, 'b.txt'), 'x\ny\n');
+  fs.writeFileSync(path.join(c.carpeta, 'bin.dat'), Buffer.from([0, 1, 2, 0, 3]));
+  r.g(c.carpeta, 'add', '-A'); r.g(c.carpeta, 'commit', '-q', '-m', 'cambios');
+  fs.writeFileSync(path.join(c.carpeta, 'a.txt'), 'uno\ndos\n');   // uncommitted
+  const l = await W.diffWorktree(c.carpeta, 'commits');
+  assert.ok(l.ok, l.error);
+  assert.deepStrictEqual(l.archivos.map((x) => x.ruta).sort(), ['b.txt', 'bin.dat', 'nuevo.txt']);
+  assert.deepStrictEqual(l.archivos.find((x) => x.ruta === 'nuevo.txt').de, 'viejo.txt');
+  assert.ok(l.archivos.find((x) => x.ruta === 'bin.dat').binario);
+  assert.strictEqual(l.pendientes, 1);
+  const todo = await W.diffWorktree(c.carpeta, 'todo');
+  assert.ok(todo.archivos.some((x) => x.ruta === 'a.txt'), 'everything mode includes uncommitted changes');
+
+  const f = await W.diffArchivo(c.carpeta, 'commits', 'b.txt');
+  assert.ok(f.ok && /\+x/.test(f.texto), f.error);
+  assert.strictEqual((await W.diffArchivo(c.carpeta, 'commits', 'bin.dat')).grande, true, 'binary files are not fetched');
+  for (const mala of ['../x', 'a.txt', '/etc/passwd', 'nada']) assert.strictEqual((await W.diffArchivo(c.carpeta, 'commits', mala)).ok, false, mala);
+
+  fs.writeFileSync(path.join(c.carpeta, 'grande.txt'), 'linea\n'.repeat(6000)); r.g(c.carpeta, 'add', '-A'); r.g(c.carpeta, 'commit', '-q', '-m', 'grande');
+  assert.strictEqual((await W.diffArchivo(c.carpeta, 'commits', 'grande.txt')).grande, true, 'over 5000 lines is not fetched');
+
+  // repo-controlled drivers must never run
+  const marca = path.join(r.base, 'marca');
+  const script = path.join(r.base, 'ext.sh'); fs.writeFileSync(script, `#!/bin/sh\ntouch "${marca}"\n`, { mode: 0o755 });
+  r.g(r.d, 'config', 'diff.external', script);
+  r.g(r.d, 'config', 'diff.evil.textconv', script);
+  fs.writeFileSync(path.join(c.carpeta, '.gitattributes'), '*.txt diff=evil\n');
+  fs.writeFileSync(path.join(c.carpeta, 'b.txt'), 'x\ny\nz\n'); r.g(c.carpeta, 'add', '-A'); r.g(c.carpeta, 'commit', '-q', '-m', 'drv');
+  await W.diffWorktree(c.carpeta, 'todo'); await W.diffArchivo(c.carpeta, 'commits', 'b.txt');
+  assert.ok(!fs.existsSync(marca), 'diff.external / textconv never ran');
+});
+
+// ---- same task in N agents: statsWorktree + resolverParalelo (temp repo with 3 worktrees)
+async function tresWorktrees(t) {
+  const r = repoTemporal(); t.after(r.fin);
+  const ws = [];
+  for (const n of ['par-a-1', 'par-a-2', 'par-a-3']) { const c = await W.crearWorktree(r.d, n, '', {}); assert.ok(c.ok, c.error); conAutor(r.g, c.carpeta); ws.push(c); }
+  return { r, ws };
+}
+const sinPreguntar = (reg) => async (x) => { reg.push(x); return true; };
+
+test('parallel runs: statsWorktree counts commits, files, lines, uncommitted work and conflicts', async (t) => {
+  const { r, ws } = await tresWorktrees(t);
+  fs.writeFileSync(path.join(ws[0].carpeta, 'n.txt'), 'x\ny\n'); r.g(ws[0].carpeta, 'add', '-A'); r.g(ws[0].carpeta, 'commit', '-q', '-m', 'n');
+  fs.writeFileSync(path.join(ws[0].carpeta, 'sucio.txt'), 'z\n');
+  const s = await W.statsWorktree(ws[0].carpeta);
+  assert.ok(s.ok, s.error);
+  assert.deepStrictEqual([s.commits, s.archivos, s.adds, s.dels, s.pendientes, s.limpio, s.conflictos.length], [1, 1, 2, 0, 1, true, 0]);
+  assert.strictEqual((await W.statsWorktree(ws[1].carpeta)).commits, 0, 'no commits yet');
+  assert.strictEqual((await W.statsWorktree(r.d)).ok, false, 'the main checkout is not a worktree');
+  fs.writeFileSync(path.join(ws[1].carpeta, 'a.txt'), 'dos\n'); r.g(ws[1].carpeta, 'commit', '-qam', 'c1');
+  fs.writeFileSync(path.join(ws[2].carpeta, 'a.txt'), 'tres\n'); r.g(ws[2].carpeta, 'commit', '-qam', 'c2');
+  r.g(r.d, 'merge', '-q', '--no-edit', ws[1].rama);
+  const c = await W.statsWorktree(ws[2].carpeta);
+  assert.ok(c.ok && !c.limpio && c.conflictos.includes('a.txt'), 'a conflict is reported with its file');
+});
+
+test('parallel runs: resolverParalelo merges the winner and removes the losers behind ONE confirmation', async (t) => {
+  const { r, ws } = await tresWorktrees(t);
+  fs.writeFileSync(path.join(ws[0].carpeta, 'ganador.txt'), 'g\n'); r.g(ws[0].carpeta, 'add', '-A'); r.g(ws[0].carpeta, 'commit', '-q', '-m', 'g');
+  fs.writeFileSync(path.join(ws[1].carpeta, 'suelto.txt'), 'sin commit\n');
+  const pregunto = [];
+  const x = await W.resolverParalelo(ws[0].carpeta, [ws[1].carpeta, ws[2].carpeta], { confirmar: sinPreguntar(pregunto) });
+  assert.ok(x.ok, x.salida);
+  assert.strictEqual(pregunto.length, 1, 'exactly one native confirmation');
+  assert.match(pregunto[0].detalle, /1 commit/);
+  assert.ok(pregunto[0].detalle.includes(ws[1].carpeta) && pregunto[0].detalle.includes(ws[2].carpeta) && /uncommitted/.test(pregunto[0].detalle), 'lists each loser and its uncommitted work');
+  assert.ok(fs.existsSync(path.join(r.d, 'ganador.txt')), 'the winner is merged into the main checkout');
+  assert.ok(!fs.existsSync(ws[1].carpeta) && !fs.existsSync(ws[2].carpeta) && fs.existsSync(ws[0].carpeta), 'losers removed, winner kept');
+  const ramas = r.g(r.d, 'branch', '--format=%(refname:short)').split('\n');
+  assert.ok(!ramas.includes(ws[1].rama) && !ramas.includes(ws[2].rama) && ramas.includes(ws[0].rama));
+});
+
+test('parallel runs: resolverParalelo refuses bad input and changes nothing on cancel or conflict', async (t) => {
+  const { r, ws } = await tresWorktrees(t);
+  const ajeno = repoTemporal(); t.after(ajeno.fin);
+  const otro = await W.crearWorktree(ajeno.d, 'otro', '', {}); conAutor(ajeno.g, otro.carpeta);
+  fs.writeFileSync(path.join(ws[0].carpeta, 'g.txt'), 'g\n'); r.g(ws[0].carpeta, 'add', '-A'); r.g(ws[0].carpeta, 'commit', '-q', '-m', 'g');
+  const nada = () => assert.ok(ws.every((w) => fs.existsSync(w.carpeta)) && !fs.existsSync(path.join(r.d, 'g.txt')), 'nothing merged or deleted');
+  const pregunta = async () => { throw new Error('must not ask'); };
+  assert.strictEqual((await W.resolverParalelo(ws[0].carpeta, [otro.carpeta], { confirmar: pregunta })).ok, false, 'a worktree of another repo');
+  assert.strictEqual((await W.resolverParalelo(ws[0].carpeta, [ws[0].carpeta, ws[1].carpeta], { confirmar: pregunta })).ok, false, 'the winner among the losers');
+  assert.strictEqual((await W.resolverParalelo(ws[0].carpeta, [ws[1].carpeta, ws[1].carpeta], { confirmar: pregunta })).ok, false, 'a loser twice');
+  assert.strictEqual((await W.resolverParalelo(ws[0].carpeta, [r.d], { confirmar: pregunta })).ok, false, 'the main checkout is not a worktree');
+  assert.strictEqual((await W.resolverParalelo(ws[0].carpeta, [], { confirmar: pregunta })).ok, false);
+  assert.strictEqual((await W.resolverParalelo(ws[0].carpeta, ['/a', '/b', '/c', '/d'], { confirmar: pregunta })).ok, false, 'more than 3 losers');
+  assert.strictEqual((await W.resolverParalelo(ws[1].carpeta, [ws[2].carpeta], { confirmar: pregunta })).ok, false, 'a winner with no commits');
+  nada();
+  const c = await W.resolverParalelo(ws[0].carpeta, [ws[1].carpeta], { confirmar: async () => false });
+  assert.ok(!c.ok && c.cancelado); nada();
+  // a conflict with the base blocks the winner before any question
+  fs.writeFileSync(path.join(r.d, 'a.txt'), 'base\n'); r.g(r.d, 'commit', '-qam', 'base');
+  fs.writeFileSync(path.join(ws[1].carpeta, 'a.txt'), 'otro\n'); r.g(ws[1].carpeta, 'commit', '-qam', 'choque');
+  const k = await W.resolverParalelo(ws[1].carpeta, [ws[2].carpeta], { confirmar: pregunta });
+  assert.ok(!k.ok && /conflict/.test(k.salida));
+  assert.ok(fs.existsSync(ws[2].carpeta) && fs.existsSync(ws[1].carpeta), 'nothing deleted on conflict');
+});

@@ -14,7 +14,11 @@ const DEFECTO = Object.freeze({
   tema: 'oscuro',      // 'oscuro' (default, the author's) or 'claro' (light mode for whoever likes it); the terminals stay dark
   vidrio: true,        // frosted glass (blur) behind bars, menus and panels; false = solid surfaces, for a slow or integrated GPU
   atenuar: true,       // calm cards: consoles and outside cards done or idle for 2 minutes are drawn slightly dimmed (never needs you / error)
+  atasco: 10,          // minutes a working agent may go without transcript growth before it is flagged "stuck?" (0 = off, 5, 10, 20)
   notificaciones: true, // system notice when a console switches to "Te necesita" (needs you) and the window has no focus
+  avisoPlan: 0,        // budget alert: warn when the plan's 5-hour window reaches this % (0 = off, or 50 / 75 / 90)
+  avisoUsd: 0,         // budget alert: warn when today's estimated USD reaches this amount (0 = off)
+  guiaVacia: true,     // show the Terminal / Agent / Open a page buttons when the current space is empty
   avisarPegado: true,  // ask for confirmation when pasting more than one line into a terminal
   pizarra: false,      // show the whiteboard tools (note, tasks, kanban, text, pen) in the left toolbar
   abrirAgentes: 'fuera', // new agents open in a real external terminal ('fuera', default) or inside Paddock ('dentro')
@@ -95,6 +99,10 @@ function limpiar(o) {
   if (typeof o.vidrio === 'boolean') a.vidrio = o.vidrio;
   if (typeof o.atenuar === 'boolean') a.atenuar = o.atenuar;
   if (typeof o.notificaciones === 'boolean') a.notificaciones = o.notificaciones;
+  if ('atasco' in o) a.atasco = require('./atasco-core').limpiarMinutos(o.atasco);
+  if (typeof o.guiaVacia === 'boolean') a.guiaVacia = o.guiaVacia;
+  if ([0, 50, 75, 90].includes(Number(o.avisoPlan))) a.avisoPlan = Number(o.avisoPlan);
+  if (Number.isFinite(Number(o.avisoUsd)) && o.avisoUsd !== null && o.avisoUsd !== '') a.avisoUsd = Math.min(100000, Math.max(0, Math.round(Number(o.avisoUsd) * 100) / 100));
   if (typeof o.avisarPegado === 'boolean') a.avisarPegado = o.avisarPegado;
   if (typeof o.pizarra === 'boolean') a.pizarra = o.pizarra;
   if (o.abrirAgentes === 'fuera' || o.abrirAgentes === 'dentro') a.abrirAgentes = o.abrirAgentes;
@@ -130,13 +138,21 @@ function leerJson(archivo) {
     return null;
   }
 }
+// Strict read for data that must never be replaced by defaults: { datos, fallo }. A missing file is fine (datos null, no fallo);
+// any other read error (EACCES, EIO...) sets fallo so the caller can refuse to overwrite the real file.
+function leerJsonEstricto(archivo) {
+  try { fs.readFileSync(archivo, 'utf8'); } catch (e) { return { datos: null, fallo: e && e.code === 'ENOENT' ? null : (e || new Error('read failed')) }; }
+  return { datos: leerJson(archivo), fallo: null };
+}
 // Atomic write: first to a temp file, then renamed (so a power cut never leaves a half-written JSON).
 function escribirJson(archivo, datos) {
   fs.mkdirSync(path.dirname(archivo), { recursive: true });
   const tmp = archivo + '.tmp-' + process.pid;
   try {
-    fs.writeFileSync(tmp, JSON.stringify(datos, null, 2) + '\n');
+    const fd = fs.openSync(tmp, 'w');
+    try { fs.writeFileSync(fd, JSON.stringify(datos, null, 2) + '\n'); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }   // data on disk before the rename
     fs.renameSync(tmp, archivo);
+    try { const dfd = fs.openSync(path.dirname(archivo), 'r'); try { fs.fsyncSync(dfd); } finally { fs.closeSync(dfd); } } catch {}   // persist the rename (best effort)
   } catch (e) { try { fs.unlinkSync(tmp); } catch {} throw e; }
 }
 
@@ -153,4 +169,4 @@ function sumarReciente(dir, carpeta) {
   return guardarAjustes(dir, { recientes: [carpeta, ...a.recientes.filter((r) => r !== carpeta)].slice(0, MAX_RECIENTES) });
 }
 
-module.exports = { DEFECTO, ACENTO_DEFECTO, limpiar, leerAjustes, guardarAjustes, sumarReciente, leerJson, escribirJson, esTexto, esColor };
+module.exports = { DEFECTO, ACENTO_DEFECTO, limpiar, leerAjustes, guardarAjustes, sumarReciente, leerJson, leerJsonEstricto, escribirJson, esTexto, esColor };

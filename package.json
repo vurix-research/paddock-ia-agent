@@ -88,6 +88,12 @@
       "!build/apparmor-profile.tpl",
       "build/icon.png"
     ],
+    "electronFuses": {
+      "runAsNode": true,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "asarUnpack": [
       "bin/**",
       "main/**",

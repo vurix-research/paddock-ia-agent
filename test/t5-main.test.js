@@ -120,7 +120,8 @@ test('tokens: aggregation by day for the last 30 days, by console and by model, 
   assert.deepStrictEqual(d4.porConsola, { Atlas: [11, 22, 0, 5], 'Other sessions': [1000, 500, 0, 0] });
   assert.deepStrictEqual(d4.porModelo, { 'claude-sonnet-4-5': [11, 22, 0, 5], 'claude-opus-4-5': [1000, 500, 0, 0] });
   assert.strictEqual(r.dias.find((x) => x.dia === '2026-12-05').porConsola['Atlas'], undefined);
-  assert.deepStrictEqual(r.mes, { etiqueta: '2026-12', total: [1111, 572, 1000, 205] });
+  assert.deepStrictEqual({ etiqueta: r.mes.etiqueta, total: r.mes.total }, { etiqueta: '2026-12', total: [1111, 572, 1000, 205] });
+  assert.ok(r.mes.costo > 0 && r.mes.costoParcial === false);
   assert.deepStrictEqual(r.carpetas.map((c) => [c.ruta, c.total.reduce((a, b) => a + b, 0)]), [['/home/ana/api', 1500], ['/home/ana/web', 1388]]);
   assert.deepStrictEqual(r.consolas, ['Other sessions', 'Atlas']); // biggest first
   assert.ok(!JSON.stringify(r).includes('7000'), 'October is outside the 30 days and the month');

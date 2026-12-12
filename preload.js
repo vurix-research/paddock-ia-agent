@@ -51,7 +51,7 @@ contextBridge.exposeInMainWorld('paddock', {
   uso: { leer: (sesiones, otras) => ipcRenderer.invoke('uso:leer', sesiones, otras) },
   perfiles: { guardar: (lista) => ipcRenderer.invoke('perfiles:guardar', lista) },
   // Worktrees per agent: the page sends the console's folder, a branch name and yes/no choices; git runs in the main process.
-  worktree: { sugerir: (cwd, nombre) => ipcRenderer.invoke('worktree:sugerir', String(cwd), String(nombre || '')), crear: (cwd, rama, nombre) => ipcRenderer.invoke('worktree:crear', String(cwd), String(rama || ''), String(nombre || '')), ajustes: (cwd) => ipcRenderer.invoke('worktree:ajustes', String(cwd)), guardarAjustes: (cwd, a) => ipcRenderer.invoke('worktree:ajustesGuardar', String(cwd), { copiar: Array.isArray(a && a.copiar) ? a.copiar.slice(0, 20).map(String) : [], preparar: String((a && a.preparar) || '') }), revisarFusion: (cwd) => ipcRenderer.invoke('worktree:revisarFusion', String(cwd)), fusionar: (cwd) => ipcRenderer.invoke('worktree:fusionar', String(cwd)), pr: (cwd) => ipcRenderer.invoke('worktree:pr', String(cwd)), quitar: (cwd) => ipcRenderer.invoke('worktree:quitar', String(cwd)) },
+  worktree: { sugerir: (cwd, nombre) => ipcRenderer.invoke('worktree:sugerir', String(cwd), String(nombre || '')), crear: (cwd, rama, nombre) => ipcRenderer.invoke('worktree:crear', String(cwd), String(rama || ''), String(nombre || '')), ajustes: (cwd) => ipcRenderer.invoke('worktree:ajustes', String(cwd)), guardarAjustes: (cwd, a) => ipcRenderer.invoke('worktree:ajustesGuardar', String(cwd), { copiar: Array.isArray(a && a.copiar) ? a.copiar.slice(0, 20).map(String) : [], preparar: String((a && a.preparar) || '') }), revisarFusion: (cwd) => ipcRenderer.invoke('worktree:revisarFusion', String(cwd)), diff: (cwd, modo) => ipcRenderer.invoke('worktree:diff', String(cwd), String(modo || '')), diffArchivo: (cwd, modo, ruta) => ipcRenderer.invoke('worktree:diffArchivo', String(cwd), String(modo || ''), String(ruta)), fusionar: (cwd) => ipcRenderer.invoke('worktree:fusionar', String(cwd)), stats: (cwd) => ipcRenderer.invoke('worktree:stats', String(cwd)), resolver: (ganador, ...perdedores) => ipcRenderer.invoke('worktree:resolver', String(ganador), ...perdedores.slice(0, 3).map(String)), pr: (cwd) => ipcRenderer.invoke('worktree:pr', String(cwd)), quitar: (cwd) => ipcRenderer.invoke('worktree:quitar', String(cwd)) },
   git: { estado: (cwd) => ipcRenderer.invoke('git:estado', String(cwd)), log: (cwd) => ipcRenderer.invoke('git:log', String(cwd)), accion: (cwd, accion, mensaje) => ipcRenderer.invoke('git:accion', String(cwd), String(accion), mensaje === undefined ? '' : String(mensaje)) },
   // `paddock` CLI: requests arrive here (id, { c, cmd, args }); the page answers with responder(id, { ok, datos | error }).
   puente: { alPeticion: oyente('paddock:peticion'), responder: (id, r) => ipcRenderer.send('paddock:respuesta', id, r) },
@@ -68,11 +68,14 @@ contextBridge.exposeInMainWorld('paddock', {
   // Path on disk of a dropped file ('' when it has none).
   rutaArchivo: (f) => webUtils.getPathForFile(f),
   musica: { estado: () => ipcRenderer.invoke('musica:estado'), accion: (id, que) => ipcRenderer.invoke('musica:accion', String(id), String(que)), tapa: (url) => ipcRenderer.invoke('musica:tapa', String(url)) },
+  // Stuck agents of the consoles in the board (JSON text in, ids out) and search of past conversations (text in, matches out).
+  atasco: { revisar: (items) => ipcRenderer.invoke('atasco:revisar', String(items)) },
+  sesiones: { buscar: (q) => ipcRenderer.invoke('sesiones:buscar', String(q)) },
   sesionResumible: (id, cwd) => ipcRenderer.invoke('sesion:resumible', String(id), cwd ? String(cwd) : ''),
   abrirFuera: (agenteId, cwd, memoria) => ipcRenderer.invoke('agentes:abrir-fuera', String(agenteId), cwd ? String(cwd) : '', typeof memoria === 'boolean' ? memoria : null),
   traspaso: { archivo: () => ipcRenderer.invoke('traspaso:archivo'), existe: (r) => ipcRenderer.invoke('traspaso:existe', String(r)), leer: (r) => ipcRenderer.invoke('traspaso:leer', String(r)), borrar: (r) => ipcRenderer.send('traspaso:borrar', String(r)) },
   objetivo: { correr: (cwd, comando) => ipcRenderer.invoke('objetivo:correr', String(cwd), String(comando)) },
-  tablero: { leer: () => ipcRenderer.invoke('tablero:leer'), guardar: (t) => ipcRenderer.send('tablero:guardar', t) },
+  tablero: { leer: () => ipcRenderer.invoke('tablero:leer'), guardar: (t) => ipcRenderer.invoke('tablero:guardar', t), guardarSync: (t) => ipcRenderer.sendSync('tablero:guardar-sync', t), alPedirGuardado: oyente('tablero:guardar-ya'), guardadoFinal: () => ipcRenderer.send('tablero:guardado-final') },
   presets: { leer: () => ipcRenderer.invoke('presets:leer'), guardar: (l) => ipcRenderer.invoke('presets:guardar', l) },
   avisar: (titulo, texto, id) => ipcRenderer.send('aviso:mostrar', String(titulo), String(texto), id == null ? '' : String(id)),
   alSaltar: oyente('saltar:necesita'),

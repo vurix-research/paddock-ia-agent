@@ -15,6 +15,12 @@ export function formatoTokens(n) {
   if (n < 1e9) return (n < 1e7 ? (n / 1e6).toFixed(1) : String(Math.round(n / 1e6))) + 'M';
   return (n / 1e9).toFixed(1) + 'B';
 }
+// USD → "$1.23" ("<$0.01" for a tiny amount, no cents from $1000). Not a number → ''.
+export function formatoUsd(n) {
+  if (!Number.isFinite(n) || n < 0) return '';
+  if (n > 0 && n < 0.01) return '<$0.01';
+  return '$' + (n >= 1000 ? Math.round(n).toLocaleString('en-US') : n.toFixed(2));
+}
 // Rounded axis maximum so the grid lines land on clean numbers: 3_400_000 → 4_000_000.
 export function techo(max) {
   if (!(max > 0)) return 1;

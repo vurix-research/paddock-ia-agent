@@ -3,6 +3,8 @@
 const fs = require('fs');
 const { execFile } = require('child_process');
 const { fileURLToPath } = require('url');
+const net = require('net');
+const dns = require('dns');
 
 const SEP = '\x1f';   // unit separator: titles can hold any printable character
 const CAMPOS = ['playerInstance', 'playerName', 'status', 'title', 'artist', 'album', 'mpris:artUrl', 'mpris:length', 'position'];
@@ -34,7 +36,30 @@ function elegir(lista) {
 }
 const nombreBonito = (n) => { const s = String(n || '').split('.')[0]; return s ? s[0].toUpperCase() + s.slice(1) : ''; };
 
-function crearMusica({ ejecutar = execFile, traer = null, leerArchivo = fs.promises.readFile } = {}) {
+// Loopback, private, link-local, CGNAT, multicast and unspecified addresses (IPv4, IPv6 and IPv4-mapped IPv6): never fetched for cover art.
+function ipPrivada(ip) {
+  ip = String(ip || '').toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  const m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
+  if (m) ip = m[1];
+  const hx = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ip);   // the WHATWG URL parser writes [::ffff:127.0.0.1] as [::ffff:7f00:1]
+  if (hx) { const x = parseInt(hx[1], 16), y = parseInt(hx[2], 16); ip = `${x >> 8}.${x & 255}.${y >> 8}.${y & 255}`; }
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number);
+    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
+  if (net.isIPv6(ip)) return ip === '::' || ip === '::1' || /^f[cd]/.test(ip) || /^fe[89ab]/.test(ip) || /^ff/.test(ip);
+  return true;   // not an address at all
+}
+// The host must resolve only to public addresses (checked before the fetch; the page cannot make us reach the local network).
+async function hostPublico(host, resolver) {
+  host = String(host || '').replace(/^\[|\]$/g, '');
+  if (!host || /^localhost$|\.localhost$|\.local$/i.test(host)) return false;
+  if (net.isIP(host)) return !ipPrivada(host);
+  const l = await resolver(host, { all: true });
+  return Array.isArray(l) && l.length > 0 && l.every((x) => !ipPrivada(x.address));
+}
+
+function crearMusica({ ejecutar = execFile, traer = null, leerArchivo = fs.promises.readFile, resolver = dns.promises.lookup } = {}) {
   let conocidos = new Set(), tapas = new Set();
   const cache = new Map();   // art URL → data URL | null
 
@@ -57,7 +82,7 @@ function crearMusica({ ejecutar = execFile, traer = null, leerArchivo = fs.promi
     return err ? { ok: false, error: corto(err.message, 200) } : { ok: true };
   }
 
-  // Cover art as a data URL (the page only shows data: images). http(s) and file:// images, 2 MB at most, cached.
+  // Cover art as a data URL (the page only shows data: images). https and file:// images, 2 MB at most, cached.
   async function tapa(url) {
     url = String(url || '');
     if (!url || !tapas.has(url)) return null;   // only art a player reported: the page cannot make us read or fetch anything else
@@ -69,8 +94,8 @@ function crearMusica({ ejecutar = execFile, traer = null, leerArchivo = fs.promi
         const ruta = fileURLToPath(u);
         const tipo = /\.png$/i.test(ruta) ? 'image/png' : /\.jpe?g$/i.test(ruta) ? 'image/jpeg' : /\.webp$/i.test(ruta) ? 'image/webp' : '';
         if (tipo) { const b = await leerArchivo(ruta); if (b.length <= MAX_TAPA) r = `data:${tipo};base64,${b.toString('base64')}`; }
-      } else if ((u.protocol === 'https:' || u.protocol === 'http:') && traer) {
-        const res = await traer(url, { signal: AbortSignal.timeout(6000) });
+      } else if (u.protocol === 'https:' && traer && await hostPublico(u.hostname, resolver)) {
+        const res = await traer(url, { signal: AbortSignal.timeout(6000), redirect: 'error' });   // a redirect could point at the local network
         const tipo = String(res.headers.get('content-type') || '').split(';')[0].trim();
         if (res.ok && /^image\/(png|jpeg|webp|gif)$/.test(tipo)) {
           const b = Buffer.from(await res.arrayBuffer());
@@ -86,4 +111,4 @@ function crearMusica({ ejecutar = execFile, traer = null, leerArchivo = fs.promi
   return { estado, accion, tapa };
 }
 
-module.exports = { crearMusica, parsear, elegir, FORMATO, SEP };
+module.exports = { ipPrivada, crearMusica, parsear, elegir, FORMATO, SEP };

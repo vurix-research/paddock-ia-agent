@@ -7,6 +7,11 @@
 #   ~/.local/share/applications/paddock-terminal-dashboard.desktop + icons hicolor/*/apps/paddock-terminal-dashboard.png
 # To uninstall, delete those paths.
 set -e
+# $HOME (and so every path below) may hold spaces, quotes, $ or backticks: sq() quotes for sh, dq() for a .desktop Exec value.
+sq() { printf "'"; printf '%s' "$1" | sed "s/'/'\\\\''/g"; printf "'"; }
+dq() { printf '"'; printf '%s' "$1" | sed -e 's/\\/\\\\\\\\/g' -e 's/[`$"]/\\\\&/g' -e 's/%/%%/g'; printf '"'; }
+case "$HOME" in *'
+'*) echo "HOME must not contain a newline." >&2; exit 1 ;; esac
 RAIZ=$(cd "$(dirname "$0")/.." && pwd)
 NOMBRE=paddock-terminal-dashboard
 DEST="$HOME/.local/share/$NOMBRE"
@@ -30,7 +35,7 @@ ln -sf "$U/paddock-run" "$BIN/paddock-run"
 cat > "$BIN/paddock-tecla" <<EOT
 #!/bin/sh
 # paddock-tecla '<paddock key action>' '<fallback for hyprctl dispatch, or empty>'
-"$U/paddock" key \$1 >/dev/null 2>&1 && exit 0
+$(sq "$U/paddock") key \$1 >/dev/null 2>&1 && exit 0
 [ -n "\$2" ] && exec hyprctl dispatch "\$2"
 exit 0
 EOT
@@ -39,7 +44,7 @@ chmod +x "$BIN/paddock-tecla"
 cat > "$BIN/$NOMBRE" <<EOT
 #!/bin/sh
 # Opens Paddock; if it is already open, brings it to the front (single instance).
-exec "$DEST/app/$NOMBRE" "\$@"
+exec $(sq "$DEST/app/$NOMBRE") "\$@"
 EOT
 chmod +x "$BIN/$NOMBRE"
 
@@ -56,7 +61,7 @@ Version=1.0
 Name=Paddock-Terminal-Dashboard
 Comment=Dashboard of your terminal AI agents
 Comment[es]=Tablero de tus agentes de IA de terminal
-Exec="$BIN/$NOMBRE"
+Exec=$(dq "$BIN/$NOMBRE")
 TryExec=$BIN/$NOMBRE
 Icon=$NOMBRE
 Terminal=false

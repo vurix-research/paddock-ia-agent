@@ -9,8 +9,13 @@ const ESPERA_MS = 20000;
 const fallo = (error) => ({ ok: false, error });
 
 // enviarAPagina(canal, id, peticion) → boolean (false when there is no window); esCarpeta(ruta) → boolean.
-function crearPuente({ enviarAPagina, esCarpeta = () => true, setT = setTimeout, clearT = clearTimeout }) {
+// confirmarExterno(destino) → Promise<boolean>: asked once per target and session when a request WITHOUT a console id (outside the
+// Connect rules: a voice assistant, or an agent that dropped PADDOCK_CONSOLA_ID) types into a console with `dictate --send`.
+function crearPuente({ enviarAPagina, esCarpeta = () => true, confirmarExterno = null, setT = setTimeout, clearT = clearTimeout }) {
   const pendientes = new Map();
+  const permitidos = new Set(); // targets the user allowed for this session
+  const preguntas = new Map();  // target → pending answer of its dialog
+
   let sig = 1;
 
   function validar(m) {
@@ -23,9 +28,33 @@ function crearPuente({ enviarAPagina, esCarpeta = () => true, setT = setTimeout,
     return '';
   }
 
+  // A write into a console that does not come from a console (no Connect rule applies): the user must approve the target once.
+  async function permitirExterno(m) {
+    if (!confirmarExterno || m.cmd !== 'dictar' || Number.isInteger(m.c) && m.c > 0) return true;
+    const a = m.args || {};
+    if (!a.destino && !a.enfocada) return true; // plain `dictate` only fills the order bar
+    const clave = a.enfocada ? '*focused*' : String(a.destino).replace(/^@/, '').trim().toLowerCase();
+    if (permitidos.has(clave)) return true;
+    // One dialog per target at a time (repeated requests wait for the same answer instead of stacking dialogs).
+    if (!preguntas.has(clave)) {
+      const p = Promise.resolve().then(() => confirmarExterno(a.enfocada ? '' : String(a.destino).replace(/^@/, '').trim().slice(0, 60))).then((r) => r === true, () => false)
+        .then((si) => { preguntas.delete(clave); if (si) permitidos.add(clave); return si; });
+      preguntas.set(clave, p);
+    }
+    const t0 = Date.now();
+    const si = await preguntas.get(clave);
+    // The CLI gives up after 30 s: an answer after that must not type the old text in later. The target stays allowed.
+    return si && Date.now() - t0 > 25000 ? 'tarde' : si;
+  }
+
   function pedir(m) {
     const mal = validar(m);
     if (mal) return Promise.resolve(fallo(mal));
+    if (confirmarExterno && m.cmd === 'dictar' && !(Number.isInteger(m.c) && m.c > 0)) return permitirExterno(m).then((si) => (si === 'tarde' ? fallo('Allowed now, but too late for this request: run it again.') : si ? pedirValidada(m) : fallo('Not allowed: the user did not approve typing into that console.')));
+    return pedirValidada(m);
+  }
+
+  function pedirValidada(m) {
     const args = { ...(m.args || {}) };
     if (m.cmd === 'crear' && args.carpeta && !esCarpeta(args.carpeta)) return Promise.resolve(fallo(`Folder not found: ${String(args.carpeta).slice(0, 200)}`));
     if (m.cmd === 'vista' && !urlVista(args.url)) return Promise.resolve(fallo('A preview only shows pages on this computer: http://localhost, 127.0.0.1 or [::1], or a local .html file.'));

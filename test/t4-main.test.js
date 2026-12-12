@@ -164,6 +164,26 @@ test('puente: validates requests, delivers them to the page and returns its answ
   assert.deepStrictEqual(await q, { ok: false, error: 'reloaded' });
 });
 
+test('puente: dictate --send without a console id needs the user once per target and session; consoles keep the Connect rules', async () => {
+  const preguntas = []; let responde = true;
+  const p = crearPuente({ enviarAPagina: (canal, id, req) => { setImmediate(() => p.responder(id, { ok: true, datos: {} })); return true; }, confirmarExterno: async (d) => { preguntas.push(d); return responde; } });
+  const dic = (args, c = 0) => p.pedir({ paddock: 1, c, cmd: 'dictar', args });
+  assert.strictEqual((await dic({ texto: 'hi' })).ok, true);                         // order bar only: no question
+  assert.strictEqual((await dic({ texto: 'hi', destino: '@Kira' }, 4)).ok, true);   // from a console: the page applies Connect
+  assert.deepStrictEqual(preguntas, []);
+  assert.strictEqual((await dic({ texto: 'hi', destino: '@Kira' })).ok, true);
+  assert.strictEqual((await dic({ texto: 'again', destino: 'kira' })).ok, true);     // remembered (case and @ do not matter)
+  assert.deepStrictEqual(preguntas, ['Kira']);
+  assert.strictEqual((await dic({ texto: 'hi', destino: '@Other' })).ok, true);
+  assert.strictEqual((await dic({ texto: 'hi', enfocada: true })).ok, true);
+  assert.deepStrictEqual(preguntas, ['Kira', 'Other', '']);
+  responde = false;
+  const no = await dic({ texto: 'hi', destino: '@Third' });
+  assert.strictEqual(no.ok, false); assert.match(no.error, /did not approve/);
+  assert.strictEqual(preguntas.length, 4);                                            // a denial is not remembered
+  assert.strictEqual((await p.pedir({ paddock: 1, c: 0, cmd: 'tecla', args: { accion: 'new' } })).ok, true);
+});
+
 test('puente: a request the page never answers times out', async () => {
   let disparo = null;
   const p = crearPuente({ enviarAPagina: () => true, setT: (fn) => { disparo = fn; return 1; }, clearT: () => {} });

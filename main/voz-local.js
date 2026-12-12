@@ -38,19 +38,70 @@ const SAMPLE_RATE = 16000;
 const MAX_SEGUNDOS = 10 * 60;
 const MIME_PCM = 'audio/x-pcm-f32;rate=16000';
 
-function crearModeloLocal({ dir, fetchFn = globalThis.fetch, modelo = MODELO }) {
+// alVerificado(estado): called when a background check (see verificar) ends, so Settings can refresh.
+function crearModeloLocal({ dir, fetchFn = globalThis.fetch, modelo = MODELO, alVerificado = () => {}, verificarAlCrear = true }) {
   const total = modelo.archivos.reduce((s, a) => s + a.bytes, 0);
   const base = path.join(dir, 'voice-model');
   const carpeta = path.join(base, modelo.carpeta);
   let bajando = null; // { ctl, hechos, total, promesa }
   let error = '';
 
-  const instalado = () => modelo.archivos.every((a) => { try { return fs.statSync(path.join(carpeta, a.ruta)).size === a.bytes; } catch { return false; } });
-  const estado = () => ({ instalado: !bajando && instalado(), bajando: !!bajando, hechos: bajando ? bajando.hechos : 0, total, error });
+  // A file counts only with the right size AND a `.ok` marker holding its sha256 (written after the hash was verified once) that is
+  // not older than the file: a file swapped or edited later has no valid marker, so it is hashed again (descargar) before it is used.
+  const marca = (final) => final + '.ok';
+  function confiable(a) {
+    const final = path.join(carpeta, a.ruta);
+    try {
+      const st = fs.statSync(final);
+      if (st.size !== a.bytes) return false;
+      const m = marca(final);
+      return fs.readFileSync(m, 'utf8').trim() === a.sha256 && fs.statSync(m).mtimeMs >= st.mtimeMs;
+    } catch { return false; }
+  }
+  const instalado = () => modelo.archivos.every(confiable);
+  async function hashDe(archivo) {
+    const h = crypto.createHash('sha256');
+    for await (const t of fs.createReadStream(archivo)) h.update(t);
+    return h.digest('hex');
+  }
+  // An install from before the markers (right sizes, no valid `.ok`): hash those files once in the background and write the markers.
+  // Only a file whose hash does not match stays "not installed" (Download then replaces it). Resolves to instalado().
+  let verificando = null;
+  const fallidos = new Map();   // ruta → mtimeMs of a file whose hash did not match (not hashed again until it changes)
+  function verificar() {
+    if (verificando) return verificando;
+    if (bajando) return Promise.resolve(false);
+    const st = (a) => { try { return fs.statSync(path.join(carpeta, a.ruta)); } catch { return null; } };
+    const faltan = modelo.archivos.filter((a) => !confiable(a));
+    if (!faltan.length || !faltan.every((a) => { const s = st(a); return s && s.size === a.bytes; })) return Promise.resolve(instalado());
+    const revisar = faltan.filter((a) => fallidos.get(a.ruta) !== st(a).mtimeMs);
+    if (!revisar.length) return Promise.resolve(false);
+    verificando = (async () => {
+      for (const a of revisar) {
+        const final = path.join(carpeta, a.ruta);
+        try {
+          const m = fs.statSync(final).mtimeMs;
+          if (await hashDe(final) === a.sha256) { fs.writeFileSync(marca(final), a.sha256 + '\n', { mode: 0o600 }); fallidos.delete(a.ruta); } else fallidos.set(a.ruta, m);
+        } catch {}
+      }
+    })().then(() => { verificando = null; const s = estado(); try { alVerificado(s); } catch {} return s.instalado; });
+    return verificando;
+  }
+  const estado = () => {
+    if (!bajando && !verificando) verificar().catch(() => {});
+    return { instalado: !bajando && instalado(), bajando: !!bajando, verificando: !!verificando, hechos: bajando ? bajando.hechos : 0, total, error };
+  };
+  if (verificarAlCrear) { const t = setTimeout(() => verificar().catch(() => {}), 3000); if (t.unref) t.unref(); }
 
   async function bajarUno(a, ctl, sumar) {
     const final = path.join(carpeta, a.ruta), parte = final + '.part';
-    try { if (fs.statSync(final).size === a.bytes) { sumar(a.bytes); return; } } catch {}
+    if (confiable(a)) { sumar(a.bytes); return; }
+    try {   // right size but no valid marker (an older install, or a file that changed): verify it once instead of downloading it again
+      if (fs.statSync(final).size === a.bytes) {
+        if (await hashDe(final) === a.sha256) { fs.writeFileSync(marca(final), a.sha256 + '\n', { mode: 0o600 }); sumar(a.bytes); return; }
+        fs.unlinkSync(final);
+      }
+    } catch {}
     fs.mkdirSync(path.dirname(final), { recursive: true });
     const r = await fetchFn(urlArchivo(a, modelo), { signal: ctl.signal, redirect: 'follow' });
     if (!r.ok || !r.body) throw new Error(`The download failed (${r.status}).`);
@@ -66,6 +117,7 @@ function crearModeloLocal({ dir, fetchFn = globalThis.fetch, modelo = MODELO }) 
     } catch (e) { out.destroy(); try { fs.unlinkSync(parte); } catch {} throw e; }
     if (n !== a.bytes || hash.digest('hex') !== a.sha256) { try { fs.unlinkSync(parte); } catch {} throw new Error('The downloaded file did not match. Try again.'); }
     fs.renameSync(parte, final);
+    fs.writeFileSync(marca(final), a.sha256 + '\n', { mode: 0o600 });
   }
 
   // alProgreso(estado) is called while it downloads (throttled to ~4 per second) and once at the end.
@@ -94,7 +146,7 @@ function crearModeloLocal({ dir, fetchFn = globalThis.fetch, modelo = MODELO }) 
     fs.rmSync(base, { recursive: true, force: true }); error = '';
     return estado();
   }
-  return { carpeta, estado, instalado, descargar, cancelar, borrar };
+  return { carpeta, estado, instalado, verificar, descargar, cancelar, borrar };
 }
 
 // The engine: one utility process, started when needed, stopped after `ociosoMs` without dictation.

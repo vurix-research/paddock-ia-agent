@@ -64,6 +64,8 @@ Or download a package from the [latest release](https://github.com/vurix-researc
 | Arch, Manjaro, EndeavourOS, CachyOS | `PKGBUILD` | `makepkg -si` in the folder where you saved it |
 | Anything else | `paddock-terminal-dashboard-x86_64.AppImage` | `chmod +x` and run it (needs `libfuse2`, or add `--appimage-extract-and-run`) |
 
+If the AppImage or the `.tar.gz` starts with a notice that Chromium's sandbox is off: Ubuntu 24.04+ (and Mint 22+) block it through AppArmor and only the `.deb`/`.rpm` install the profile that fixes it. Install one of those, or run `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0` (until reboot).
+
 From source:
 
 ```sh

@@ -29,10 +29,15 @@ export const ACCIONES = [
   // run and arrange
   { id: 'pausa', txt: (c) => (c.hayPausa() ? S.pausa.reanudar : S.pausa.pausar), sub: P.pausaSub, claves: 'pause all resume all freeze stop brake', atajo: 'Ctrl Shift P', ic: 'pausa', hacer: (c) => c.alternarPausa() },
   { id: 'siguiente', txt: P.siguiente, claves: 'needs you waiting next', atajo: 'N', ic: 'siguiente', hacer: (c) => c.saltarSiguiente() },
+  { id: 'fila', txt: S.filas.paleta, sub: S.filas.paletaSub, claves: 'queue prompt next later agent line up', ic: 'lista', hacer: (c) => c.filaEnfocada() },
   { id: 'ordenar', txt: P.ordenar, claves: 'sort order cards', ic: 'presets', hacer: (c) => c.ordenar(), si: (c) => typeof c.ordenar === 'function' },
   { id: 'layouts', txt: S.riel.ordenar, sub: P.layoutsSub, claves: 'presets arrange grid', ic: 'presets', hacer: (c) => c.layouts() },
   { id: 'encuadrar', txt: P.encuadrar, claves: 'zoom fit all view', atajo: '0', ic: 'maximizar', hacer: (c) => c.encuadrar() },
   { id: 'orden', txt: P.barraOrden, claves: 'order bar send prompt @', atajo: '/', ic: 'chispa', hacer: (c) => c.barraOrden() },
+  { id: 'buscar-sesiones', txt: P.buscarSesiones, sub: P.buscarSesionesSub, claves: P.claveBuscar, ic: 'mira', hacer: (c) => c.buscarSesiones() },
+  { id: 'revisar-worktree', txt: S.diff.revisarPaleta, claves: S.diff.revisarClaves, ic: 'rama', hacer: (c) => c.revisarWorktree(), si: (c) => typeof c.worktreeEnfocado === 'function' && c.worktreeEnfocado() },
+  { id: 'paralelo', txt: S.paralelo.paleta, sub: S.paralelo.paletaSub, claves: S.paralelo.paletaClaves, ic: 'rama', hacer: (c) => c.paralelo(), si: (c) => typeof c.paralelo === 'function' },
+  { id: 'comparar-paralelo', txt: S.paralelo.compararPaleta, sub: S.paralelo.compararSub, claves: S.paralelo.paletaClaves, ic: 'rama', hacer: (c) => c.compararParalelo(), si: (c) => typeof c.hayParalelo === 'function' && c.hayParalelo() },
   { id: 'espacio-nuevo', txt: P.espacioNuevo, claves: 'workspace tab new', ic: 'mas', hacer: (c) => c.nuevoEspacio() },
   // panels
   { id: 'mapa', txt: S.riel.mapa, sub: P.mapaSub, claves: 'mission map every console state', atajo: 'M', ic: 'pulso', hacer: (c) => c.mapa() },

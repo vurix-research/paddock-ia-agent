@@ -13,6 +13,7 @@ REAL="$AQUI/${exe}.bin"
 [ -n "$ELECTRON_RUN_AS_NODE" ] && exec "$REAL" "$@"
 if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] || [ "$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null)" = 0 ]; then
   if [ ! -e "/etc/apparmor.d/${exe}" ] && ! { [ -u "$AQUI/chrome-sandbox" ] && [ "$(stat -c %u "$AQUI/chrome-sandbox" 2>/dev/null)" = 0 ]; }; then
+    export PADDOCK_SIN_SANDBOX=1   # the app tells the user once that Chromium's sandbox is off
     exec "$REAL" --no-sandbox "$@"
   fi
 fi
@@ -25,6 +26,14 @@ module.exports = async (ctx) => {
   const real = path.join(ctx.appOutDir, exe);
   const bin = real + '.bin';
   if (!fs.existsSync(bin)) fs.renameSync(real, bin);
+  // electron-builder flips `electronFuses` AFTER this hook, on the executable name (the sh launcher by then, which has no fuse
+  // sentinel). So flip them here, on the real Electron binary, and tell the packager there is nothing left to do.
+  const fuses = ctx.packager.config.electronFuses;
+  if (fuses) {
+    const { flipFuses } = await import('@electron/fuses');
+    await flipFuses(bin, await ctx.packager.generateFuseConfig(fuses));
+    ctx.packager.config.electronFuses = null;
+  }
   fs.writeFileSync(real, lanzador(exe), { mode: 0o755 });
   fs.chmodSync(real, 0o755);
 };

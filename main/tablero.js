@@ -2,7 +2,7 @@
 // (id, agent, folder, name, box, session id, workspace, team, role). Everything is validated on read and on save.
 // The old v1 format (a flat list of consoles plus one view) is migrated into a single workspace.
 const path = require('path');
-const { leerJson, escribirJson, esTexto } = require('./ajustes');
+const { leerJsonEstricto, escribirJson, esTexto } = require('./ajustes');
 const { ID_SESION } = require('./estado');
 const { limpiarNodos } = require('./nodos');
 
@@ -14,6 +14,8 @@ const MAX_NOMBRE_EQUIPO = 20;
 const COLORES_EQUIPO = 6;
 const MAX_LOOPS = 50;
 const MAX_EXTERNAS = 100;
+const MAX_FILAS = 100, MAX_ITEMS_FILA = 50, MAX_TEXTO_FILA = 4000;
+const MAX_PARALELOS = 10, MAX_MIEMBROS = 4, MAX_TAREA = 4000;
 const TOPE_DEFECTO = 5, TOPE_MAX = 50, MAX_HORA_DEFECTO = 20;
 const num = (v, min, max, def) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : def; };
 const entero = (v, def = 0) => (Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 1e9 ? Number(v) : def);
@@ -54,8 +56,61 @@ function limpiarLoops(lista, ids) {
   return out;
 }
 
+// Prompt queues: one per target (console id or outside session id). Always restored paused.
+function limpiarFilas(lista, ids, exIds) {
+  const out = [], vistos = new Set();
+  for (const f of Array.isArray(lista) ? lista : []) {
+    if (!f || typeof f !== 'object' || out.length >= MAX_FILAS) continue;
+    const d = f.destino && typeof f.destino === 'object' ? f.destino : {};
+    let destino;
+    if (d.tipo === 'consola' && Number.isInteger(d.id) && ids.has(d.id)) destino = { tipo: 'consola', id: d.id };
+    else if (d.tipo === 'externa' && typeof d.id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(d.id) && exIds.has(d.id)) destino = { tipo: 'externa', id: d.id };
+    else continue;
+    const clave = `${destino.tipo}:${destino.id}`;
+    if (vistos.has(clave)) continue;
+    vistos.add(clave);
+    const items = [], usados = new Set();
+    for (const it of Array.isArray(f.items) ? f.items : []) {
+      if (!it || typeof it !== 'object' || items.length >= MAX_ITEMS_FILA) continue;
+      const t = typeof it.texto === 'string' && it.texto.length <= MAX_TEXTO_FILA * 4 ? it.texto.trim().slice(0, MAX_TEXTO_FILA) : '';
+      const id = entero(it.id);
+      if (!t || !id || usados.has(id)) continue;
+      usados.add(id);
+      items.push({ id, texto: t });
+    }
+    if (items.length) out.push({ destino, pausada: true, items });
+  }
+  return out;
+}
+
+// Parallel runs (same task in N agents): members whose console no longer exists are dropped; a group with no members is dropped.
+const rutaAbs = (v) => typeof v === 'string' && v.length > 0 && v.length <= 1024 && !v.includes('\0') && path.isAbsolute(v);
+function limpiarParalelos(lista, ids, eqIds) {
+  const out = [], vistos = new Set();
+  for (const g of Array.isArray(lista) ? lista : []) {
+    if (!g || typeof g !== 'object' || out.length >= MAX_PARALELOS) continue;
+    const id = entero(g.id);
+    if (!id || vistos.has(id) || !rutaAbs(g.repo)) continue;
+    const tarea = typeof g.tarea === 'string' && g.tarea.length <= MAX_TAREA * 4 ? g.tarea.trim().slice(0, MAX_TAREA) : '';
+    if (!tarea) continue;
+    const miembros = [], usadas = new Set();
+    for (const m of Array.isArray(g.miembros) ? g.miembros : []) {
+      if (!m || typeof m !== 'object' || miembros.length >= MAX_MIEMBROS) continue;
+      const consola = entero(m.consola), rama = texto(m.rama, 100);
+      if (!ids.has(consola) || usadas.has(consola) || !rama || !rutaAbs(m.carpeta)) continue;
+      usadas.add(consola);
+      miembros.push({ consola, rama, carpeta: m.carpeta });
+    }
+    if (!miembros.length) continue;
+    vistos.add(id);
+    const eq = entero(g.equipo);
+    out.push({ id, tarea, repo: g.repo, base: texto(g.base, 100), equipo: eq && (!eqIds || eqIds.has(eq)) ? eq : null, miembros, estado: g.estado === 'cerrado' ? 'cerrado' : 'activo' });
+  }
+  return out;
+}
+
 function limpiarTablero(o) {
-  const r = { version: 2, activo: 1, espacios: [], consolas: [], externas: [], loops: [], nodos: [], siguienteNodo: 1, siguienteId: 1, siguienteEspacio: 1, siguienteEquipo: 1 };
+  const r = { version: 2, activo: 1, espacios: [], consolas: [], externas: [], loops: [], filas: [], paralelos: [], nodos: [], siguienteNodo: 1, siguienteId: 1, siguienteEspacio: 1, siguienteEquipo: 1 };
   const origen = o && typeof o === 'object' ? o : {};
 
   // ---- workspaces (v1 has none: everything goes into "Space 1" with the old view)
@@ -89,8 +144,10 @@ function limpiarTablero(o) {
 
   // ---- consoles
   const ids = new Set();
+  let perdidas = 0;   // consoles beyond MAX_CONSOLAS (reported, not dropped silently)
   for (const c of Array.isArray(origen.consolas) ? origen.consolas : []) {
-    if (!c || typeof c !== 'object' || r.consolas.length >= MAX_CONSOLAS) continue;
+    if (!c || typeof c !== 'object') continue;
+    if (r.consolas.length >= MAX_CONSOLAS) { perdidas++; continue; }
     const id = Number(c.id);
     if (!Number.isInteger(id) || id < 1 || id > 1e9 || ids.has(id)) continue;
     if (typeof c.agente !== 'string' || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(c.agente)) continue;
@@ -109,6 +166,7 @@ function limpiarTablero(o) {
       ...(c.orq === true ? { orq: true, conectadas: Array.isArray(c.conectadas) ? c.conectadas : [] } : {}),
     });
   }
+  if (perdidas) r.perdidas = perdidas;
   // Outside sessions: where their cards sit, by session id
   const exId = new Set();
   for (const x of Array.isArray(origen.externas) ? origen.externas : []) {
@@ -124,6 +182,8 @@ function limpiarTablero(o) {
     if (c.orq) c.conectadas = [...new Set(c.conectadas.map(Number))].filter((i) => i !== c.id && ids.has(i));
   }
   r.loops = limpiarLoops(origen.loops, ids);
+  r.filas = limpiarFilas(origen.filas, ids, exId);
+  r.paralelos = limpiarParalelos(origen.paralelos, ids, new Set(r.espacios.flatMap((e) => e.equipos.map((q) => q.id))));
   r.nodos = limpiarNodos(origen.nodos, idsEsp);   // notes, kanban, strokes, images, diagrams
   r.siguienteNodo = Math.max(num(origen.siguienteNodo, 1, 1e9, 1), ...r.nodos.map((n) => n.id + 1), 1);
   // Teams without any console are dropped.
@@ -137,7 +197,19 @@ function limpiarTablero(o) {
 }
 
 const rutaTablero = (dir) => path.join(dir, 'tablero.json');
-const leerTablero = (dir) => limpiarTablero(leerJson(rutaTablero(dir)));
-function guardarTablero(dir, datos) { const t = limpiarTablero(datos); escribirJson(rutaTablero(dir), t); return t; }
+// If the file exists but cannot be read, saving is refused (otherwise the empty board would overwrite the real data).
+let falloCarga = null;
+function leerTablero(dir) {
+  const { datos, fallo } = leerJsonEstricto(rutaTablero(dir));
+  falloCarga = fallo || null;
+  const t = limpiarTablero(datos);
+  if (fallo) t.falloCarga = String(fallo.message || fallo).slice(0, 300);
+  if (t.perdidas) console.warn(`tablero.json: ${t.perdidas} console(s) over the limit of ${MAX_CONSOLAS} were left out`);
+  return t;
+}
+function guardarTablero(dir, datos) {
+  if (falloCarga) throw new Error(`board file could not be read at start (${falloCarga.message || falloCarga}); not overwriting it`);
+  const t = limpiarTablero(datos); escribirJson(rutaTablero(dir), t); return t;
+}
 
-module.exports = { limpiarTablero, leerTablero, guardarTablero, rutaTablero, MAX_CONSOLAS, MAX_ESPACIOS, MAX_ROL, COLORES_EQUIPO };
+module.exports = { limpiarTablero, limpiarFilas, limpiarParalelos, leerTablero, guardarTablero, rutaTablero, MAX_CONSOLAS, MAX_ESPACIOS, MAX_ROL, COLORES_EQUIPO };

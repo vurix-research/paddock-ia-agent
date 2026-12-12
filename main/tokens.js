@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
+const { costoModelos } = require('./precios');
 
 const VERSION_CACHE = 1;
 const MAX_PROFUNDIDAD = 4;
@@ -96,7 +97,7 @@ function resumir(archivos, { sesiones = {}, hoy = new Date(), dias = 30, otras =
   for (let i = dias - 1; i >= 0; i--) lista.push(claveDia(new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - i)));
   const idx = new Map(lista.map((d, i) => [d, i]));
   const salida = lista.map((dia) => ({ dia, porConsola: {}, porModelo: {} }));
-  const mesPrefijo = claveDia(hoy).slice(0, 7), mes = [0, 0, 0, 0], carp = new Map();
+  const mesPrefijo = claveDia(hoy).slice(0, 7), mes = [0, 0, 0, 0], mesModelos = {}, carp = new Map();
   const totConsola = new Map(), totModelo = new Map();
   for (const a of archivos) {
     const nombre = sesiones[a.sesion] || otras;
@@ -104,7 +105,7 @@ function resumir(archivos, { sesiones = {}, hoy = new Date(), dias = 30, otras =
       const enMes = dia.startsWith(mesPrefijo), i = idx.get(dia);
       if (!enMes && i === undefined) continue;
       for (const [modelo, v] of Object.entries(modelos)) {
-        if (enMes) sumar(mes, v);
+        if (enMes) { sumar(mes, v); sumar(mesModelos[modelo] = mesModelos[modelo] || [0, 0, 0, 0], v); }
         if (i === undefined) continue;
         const d = salida[i];
         sumar(d.porConsola[nombre] = d.porConsola[nombre] || [0, 0, 0, 0], v);
@@ -117,7 +118,10 @@ function resumir(archivos, { sesiones = {}, hoy = new Date(), dias = 30, otras =
   }
   const orden = (m) => [...m.entries()].sort((x, y) => y[1] - x[1]).map(([k]) => k);
   const carpetas = [...carp.entries()].map(([ruta, total]) => ({ ruta, total })).sort((x, y) => y.total.reduce((s, n) => s + n, 0) - x.total.reduce((s, n) => s + n, 0)).slice(0, 5);
-  return { dias: salida, mes: { etiqueta: mesPrefijo, total: mes }, carpetas, consolas: orden(totConsola), modelos: orden(totModelo) };
+  // Estimated USD per day and for the month (see precios.js); costoParcial = some tokens belong to a model with no known price.
+  for (const d of salida) { const c = costoModelos(d.porModelo); d.costo = c.usd; d.costoParcial = c.sinPrecio; }
+  const cMes = costoModelos(mesModelos);
+  return { dias: salida, mes: { etiqueta: mesPrefijo, total: mes, costo: cMes.usd, costoParcial: cMes.sinPrecio }, carpetas, consolas: orden(totConsola), modelos: orden(totModelo) };
 }
 
 module.exports = { sumarLinea, sesionDe, resumirArchivo, escanear, resumir, claveDia };

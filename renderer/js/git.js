@@ -10,7 +10,7 @@ import { S } from './strings.js';
 import { confirmar, pedir } from './dialogo.js';
 import { datosChip, archivosPanel, resultadoFusion } from './git-core.js';
 
-export function crearGit({ consolas, home, intervalo = 30000, avisar = () => {} }) {
+export function crearGit({ consolas, home, intervalo = 30000, avisar = () => {}, alDiff = () => {} }) {
   let el = null, actual = null;      // open panel and its console
   const ocupado = new Set();
 
@@ -134,7 +134,7 @@ export function crearGit({ consolas, home, intervalo = 30000, avisar = () => {} 
       h('div', { class: 'git-commit', hidden: !conCommit }, campo, acc(S.git.commitSi, () => hacerCommit(c, campo), 'prim'), acc(S.git.commitPush(g.cambiados), () => hacerCommit(c, campo, true), 'git-commit-push')),
       h('div', { class: 'git-acciones' }, acc(S.git.pull, () => hacer(c, 'pull')), acc(S.git.commit, mostrarCommit, g.cambiados ? 'prim' : 'sin-cambios'), acc(S.git.push, () => hacer(c, 'push'))),
       ...(g.worktree ? [h('div', { class: 'titulo-sec' }, S.worktree.seccion(g.worktree.base)),
-        h('div', { class: 'git-acciones git-wt-acciones' }, acc(S.worktree.fusionar(g.worktree.base), () => revisarFusion(c)), acc(S.worktree.pr, () => abrirPR(c)), acc(S.worktree.quitar, () => quitar(c)))] : []),
+        h('div', { class: 'git-acciones git-wt-acciones' }, acc(S.diff.revisar, () => { cerrar(); alDiff(c); }), acc(S.worktree.fusionar(g.worktree.base), () => revisarFusion(c)), acc(S.worktree.pr, () => abrirPR(c)), acc(S.worktree.quitar, () => quitar(c)))] : []),
       salida ? h('pre', { class: 'git-salida' + (salida.trabajando ? ' trabajando' : salida.ok ? '' : ' mal'), 'aria-live': 'polite' }, salida.trabajando ? (salida.texto || S.git.trabajando) : salida.salida) : '',
       salida && salida.fusionable ? h('div', { class: 'git-acciones' }, acc(S.worktree.fusionarSi(g.worktree ? g.worktree.base : ''), () => fusionar(c), 'prim')) : '',
       h('button', { class: 'boton chico fantasma git-wt-ajustes', disabled: bloqueado, on: { click: () => ajustesWorktree(c) } }, S.worktree.ajustes));

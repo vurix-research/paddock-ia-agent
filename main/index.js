@@ -88,6 +88,10 @@ process.on('exit', () => { try { gestor.descongelarTodas(); } catch {} });
 const puente = crearPuente({
   enviarAPagina: (canal, id, req) => { if (ventana && !ventana.isDestroyed() && !ventana.webContents.isDestroyed()) { ventana.webContents.send(canal, id, req); return true; } return false; },
   esCarpeta: (c) => carpetaValida(c),
+  // `paddock dictate --send` without a console id skips the Connect rules: the user approves each target once per session.
+  confirmarExterno: async (destino) => PADDOCK_PRUEBA || (await dialog.showMessageBox(ventana || undefined, { type: 'warning', buttons: ['Allow for this session', 'Deny'], defaultId: 1, cancelId: 1, title: NOMBRE_VISIBLE,
+    message: destino ? `Allow a command from outside a console to type into @${destino}?` : 'Allow a command from outside a console to type into the focused card?',
+    detail: 'It came from `paddock dictate --send`. If you did not run it (or your voice assistant did not), an agent may be trying to drive another console.', noLink: true })).response === 0,
 });
 const traspasos = crearTraspasos();
 // Outside Claude sessions (other terminals) and the jump to their window (Hyprland, Sway, KDE Plasma 6 or X11: see escritorio.js). `hyprActual` can be swapped (ponerHypr) so tests never touch the real one.
@@ -98,7 +102,7 @@ let clasesCache = { t: 0, v: null };   // the list of terminal classes is read f
 const clasesTerminalCache = () => { const t = Date.now(); if (!clasesCache.v || t - clasesCache.t > 4000) clasesCache = { t, v: A.leerAjustes(app.getPath('userData')).terminalesClases }; return clasesCache.v; };
 let appsCache = { t: 0, v: null };   // the app list (for the board blocks) is read at most every 2 s
 const appsBloqueCache = () => { const t = Date.now(); if (!appsCache.v || t - appsCache.t > 2000) appsCache = { t, v: A.leerAjustes(app.getPath('userData')).apps }; return appsCache.v; };
-const externas = crearExternas({ propios: () => gestor.pids(), hypr, clasesTerminal: clasesTerminalCache, bloques: appsBloqueCache, alCambiar: (l) => enviar('externas:lista', l), alVista: (v) => enviar('externas:vista', v) });
+const externas = crearExternas({ umbralAtasco: () => A.leerAjustes(app.getPath('userData')).atasco, propios: () => gestor.pids(), hypr, clasesTerminal: clasesTerminalCache, bloques: appsBloqueCache, alCambiar: (l) => enviar('externas:lista', l), alVista: (v) => enviar('externas:vista', v) });
 const zoom = crearZoom({ hypr: hyprDirecto });
 const manejadorExternas = crearManejador({ externas, zoom, hypr: hyprDirecto });
 const appsMain = crearApps({ hypr, zoom, leerApps: () => A.leerAjustes(app.getPath('userData')).apps, alCambiar: (l) => enviar('apps:lista', l), clasesTerminal: clasesTerminalCache, env: () => ({ ...process.env, PATH: pathTexto }) });
@@ -115,7 +119,7 @@ const almacenSeguro = {
   decryptStringAsync: (b) => safeStorage.decryptStringAsync(b),
 };
 // Voice "On this computer": the model is downloaded only from Settings › Voice; the engine is its own process (voz-local.js).
-const modeloLocal = VL.crearModeloLocal({ dir: app.getPath('userData'), fetchFn: (u, o) => net.fetch(u, o) });
+const modeloLocal = VL.crearModeloLocal({ dir: app.getPath('userData'), fetchFn: (u, o) => net.fetch(u, o), alVerificado: (e) => enviar('voz:local-estado', e) });
 const motorLocal = VL.crearMotor({ fork: (m) => utilityProcess.fork(m, [], { serviceName: 'Paddock voice', stdio: 'ignore' }), modulo: path.join(__dirname, 'voz-local-proceso.js'), carpetaModelo: modeloLocal.carpeta });
 const localeSistema = () => { try { return (app.getPreferredSystemLanguages && app.getPreferredSystemLanguages()[0]) || app.getLocale(); } catch { return ''; } };
 const voz = VZ.crearVoz({ dir: app.getPath('userData'), safeStorage: almacenSeguro, leerVoz: () => A.leerAjustes(app.getPath('userData')).voz, env: () => ({ ...process.env, PATH: pathTexto }), local: { modelo: modeloLocal, motor: motorLocal, locale: localeSistema } });
@@ -191,7 +195,13 @@ function crearVentana() {
   ventana.webContents.on('did-start-loading', () => { if (!ventana.webContents.isLoadingMainFrame()) return; gestor.cerrarTodas(); puente.cancelarTodo('The Paddock window was reloaded.'); });
   // The page never navigates elsewhere or opens windows: external links go to the browser.
   ventana.webContents.on('will-navigate', (ev, url) => { if (url !== ventana.webContents.getURL()) ev.preventDefault(); });
-  ventana.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  // Only http(s) leaves the app, parsed (not just a prefix test), at most one per 2 s.
+  let ultimoAbrir = 0;
+  ventana.webContents.setWindowOpenHandler(({ url }) => {
+    let u = null; try { u = new URL(url); } catch {}
+    if (u && /^https?:$/i.test(u.protocol) && Date.now() - ultimoAbrir >= 2000) { ultimoAbrir = Date.now(); shell.openExternal(u.href); }
+    return { action: 'deny' };
+  });
   for (const ev of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) ventana.on(ev, () => enviar('ventana:estado', { maximizada: ventana.isMaximized() || ventana.isFullScreen() }));
   let reloj = null;
   const guardarLuego = () => { clearTimeout(reloj); reloj = setTimeout(guardarEstadoVentana, 500); };
@@ -252,6 +262,8 @@ function barrerTemporales() {
 
 // ---------- IPC: only ids and texts; everything is validated here ----------
 function deLaApp(ev) {
+  // Only the top frame of the main window (the app has no other window; preview <webview>s and iframes are never trusted).
+  if (!ventana || ventana.isDestroyed() || ev.sender !== ventana.webContents || ev.senderFrame !== ev.sender.mainFrame) return false;
   const url = ev.senderFrame && ev.senderFrame.url;
   return typeof url === 'string' && url.startsWith('file://') && decodeURIComponent(new URL(url).pathname).endsWith('/renderer/index.html');
 }
@@ -268,6 +280,9 @@ function raicesClaude(perfil) {
   const extra = PF.raicesPerfiles(datos(), PF.leerPerfiles(datos(), ags), ags).filter((r) => !perfil || r.perfil === perfil.id).map((r) => r.ruta);
   return perfil ? extra : [base, ...extra];
 }
+const revisorAtasco = require('./atasco').crearRevisor({ raices: () => raicesClaude(null) });
+const BQ = require('./busqueda');
+const raicesBusqueda = () => { const ags = G.leerAgentes(datos()); return [{ ruta: path.join(dirClaude(), 'projects') }, ...PF.raicesPerfiles(datos(), PF.leerPerfiles(datos(), ags), ags)]; };
 const sesionResumible = (id, cwd, perfil) => TR.tieneConversacion(raicesClaude(perfil), id, cwd);
 const conInstalado = (lista) => lista.map((a) => ({ ...a, instalado: !!G.buscarComando(a.comando, pathTexto) }));
 const conRuta = (lista) => lista.map((p) => ({ ...p, ruta: PF.carpetaPerfil(datos(), p.id) }));
@@ -286,7 +301,7 @@ function textoMemoria(aj, carpeta, elegida = null) {   // elegida: the picker's 
 const carpetaValida = (c) => { try { return typeof c === 'string' && c && fs.statSync(c).isDirectory(); } catch { return false; } };
 
 function registrarIpc() {
-  manejar('app:info', () => ({ nombre: NOMBRE_VISIBLE, version: app.getVersion(), plataforma: process.platform, home: os.homedir() }));
+  manejar('app:info', () => ({ nombre: NOMBRE_VISIBLE, version: app.getVersion(), plataforma: process.platform, home: os.homedir(), sinSandbox: process.env.PADDOCK_SIN_SANDBOX === '1' }));
   manejar('ajustes:leer', () => { const ags = G.leerAgentes(datos()); return { ajustes: A.leerAjustes(datos()), agentes: conInstalado(ags), perfiles: conRuta(PF.leerPerfiles(datos(), ags)), terminales: terminalesInstaladas() }; });
   manejar('perfiles:guardar', (lista) => conRuta(PF.guardarPerfiles(datos(), lista, G.leerAgentes(datos()))));
   // Git of a console's folder (read-only except the three confirmed actions)
@@ -321,7 +336,12 @@ function registrarIpc() {
     return { repo: actual.repo, ...nuevo };
   });
   manejar('worktree:revisarFusion', (cwd) => WT.revisarFusion(cwd, opcGit()));
+  manejar('worktree:diff', (cwd, modo) => WT.diffWorktree(cwd, modo === 'todo' ? 'todo' : 'commits', opcGit()));
+  manejar('worktree:diffArchivo', (cwd, modo, ruta) => WT.diffArchivo(cwd, modo === 'todo' ? 'todo' : 'commits', String(ruta).slice(0, 1000), opcGit()));
   manejar('worktree:fusionar', (cwd) => WT.fusionar(cwd, { ...opcGit(), confirmar: preguntar }));
+  manejar('worktree:stats', (cwd) => WT.statsWorktree(String(cwd), opcGit()));
+  // Same task in N agents: merge the winner and delete the losers behind ONE native confirmation (see worktrees.js).
+  manejar('worktree:resolver', (g, p1, p2, p3) => WT.resolverParalelo(String(g), [p1, p2, p3].filter((x) => typeof x === 'string' && x), { ...opcGit(), confirmar: preguntar }));
   // Open PR: the same native push confirmation as the git panel; then only a github.com https URL is opened.
   manejar('worktree:pr', async (cwd) => {
     const r = await WT.prepararPR(cwd, { ...opcGit(), confirmar: confirmarPush });
@@ -350,7 +370,7 @@ function registrarIpc() {
     if (!cambios || typeof cambios !== 'object') throw new Error('invalid settings');
     const antes = A.leerAjustes(datos());
     const permitidos = {};
-    for (const k of ['atenuar', 'boveda', 'carpeta', 'letra', 'acento', 'tema', 'vidrio', 'notificaciones', 'avisarPegado', 'pizarra', 'oculto', 'rielWidgets', 'atajos', 'orden', 'posiciones', 'pantallas', 'pantalla', 'interfazVersion', 'abrirAgentes', 'espacioAgentes', 'terminal', 'memoriaSub', 'voz', 'bienvenida', 'apps', 'terminalesClases', 'memoriaAuto', 'fuenteNotas', 'notasApp', 'notasComando']) if (k in cambios) permitidos[k] = cambios[k];
+    for (const k of ['atenuar', 'boveda', 'carpeta', 'letra', 'acento', 'tema', 'vidrio', 'notificaciones', 'atasco', 'avisoPlan', 'avisoUsd', 'guiaVacia', 'avisarPegado', 'pizarra', 'oculto', 'rielWidgets', 'atajos', 'orden', 'posiciones', 'pantallas', 'pantalla', 'interfazVersion', 'abrirAgentes', 'espacioAgentes', 'terminal', 'memoriaSub', 'voz', 'bienvenida', 'apps', 'terminalesClases', 'memoriaAuto', 'fuenteNotas', 'notasApp', 'notasComando']) if (k in cambios) permitidos[k] = cambios[k];
     // Notion as the second brain: the vault becomes the local copy of the pages (made now if it is not there yet).
     if (permitidos.fuenteNotas === 'notion') { const d = NT.carpetaNotion(datos()); fs.mkdirSync(d, { recursive: true }); permitidos.boveda = d; }
     else if (permitidos.fuenteNotas === 'carpeta' && antes.fuenteNotas === 'notion' && !('boveda' in permitidos)) permitidos.boveda = '';
@@ -687,6 +707,10 @@ function registrarIpc() {
 // Orders for outside sessions (through paddock-run), "can this conversation be resumed?", and opening an agent in an external terminal.
   manejar('externas:cerrar', (id) => manejadorExternas.cerrarPorId(id));
   manejar('externas:enviar', (id, texto, tipo) => externas.enviarOrden(String(id), texto, tipo === 'keys' ? 'keys' : 'text'));
+  // Stuck agents of the consoles inside Paddock (JSON text of the working Claude consoles) → ids that look stuck.
+  manejar('atasco:revisar', (items) => (typeof items === 'string' ? revisorAtasco.revisar(items, A.leerAjustes(datos()).atasco) : []));
+  // Search past conversations (prompts and answers) in every transcript folder.
+  manejar('sesiones:buscar', (q) => (typeof q === 'string' ? BQ.buscar(raicesBusqueda(), q.slice(0, 1000)).then((l) => l.map((r) => ({ ...r, carpetaOk: !!r.cwd && carpetaValida(r.cwd) }))) : []));
   manejar('sesion:resumible', (id, cwd) => typeof id === 'string' && ID_SESION.test(id) && sesionResumible(id, carpetaValida(cwd) ? cwd : '', null));
   manejar('agentes:abrir-fuera', async (agenteId, cwd, memoria) => {
     const ag = G.leerAgentes(datos()).find((a) => a.id === agenteId);
@@ -709,14 +733,20 @@ function registrarIpc() {
   manejar('tablero:leer', () => T.leerTablero(datos()));
   // A failed write (disk full, no permission) is said once every few minutes: otherwise the next start would quietly show an old board.
   let avisoGuardar = 0;
-  escuchar('tablero:guardar', (t) => {
-    try { T.guardarTablero(datos(), t); } catch (e) {
+  // Returns { ok } (or { ok: false, motivo }) so the renderer can stop retrying; the dialog stays throttled.
+  function guardarTableroRes(t) {
+    try { T.guardarTablero(datos(), t); return { ok: true }; } catch (e) {
       console.error('board save failed:', e);
-      if (Date.now() - avisoGuardar < 5 * 60e3 || !ventana) return;
-      avisoGuardar = Date.now();
-      dialog.showMessageBox(ventana, { type: 'warning', buttons: ['OK'], title: NOMBRE_VISIBLE, message: 'The board could not be saved.', detail: String((e && e.message) || e).slice(0, 300) }).catch(() => {});
+      if (Date.now() - avisoGuardar >= 5 * 60e3 && ventana) {
+        avisoGuardar = Date.now();
+        dialog.showMessageBox(ventana, { type: 'warning', buttons: ['OK'], title: NOMBRE_VISIBLE, message: 'The board could not be saved.', detail: String((e && e.message) || e).slice(0, 300) }).catch(() => {});
+      }
+      return { ok: false, motivo: String((e && e.message) || e).slice(0, 300) };
     }
-  });
+  }
+  manejar('tablero:guardar', (t) => guardarTableroRes(t));
+  // Synchronous variant for beforeunload / quit: the renderer may be gone right after, so the write must be done before it returns.
+  ipcMain.on('tablero:guardar-sync', (ev, t) => { ev.returnValue = deLaApp(ev) ? guardarTableroRes(t) : { ok: false }; });
   manejar('presets:leer', () => P.leerPresets(datos()));
   manejar('presets:guardar', (lista) => P.guardarPresets(datos(), lista));
   // Bring Paddock's own window to the front even when it sits on another Hyprland workspace (focus() alone does not switch workspaces there).
@@ -738,7 +768,8 @@ function registrarIpc() {
       n.show();
     } catch {}
   });
-  manejar('portapapeles:leer', () => clipboard.readText());
+  // Capped: a compromised page cannot pull a huge clipboard through IPC. (The renderer does not call this today; xterm pastes natively.)
+  manejar('portapapeles:leer', () => clipboard.readText().slice(0, 1e6));
   escuchar('portapapeles:escribir', (t) => { if (typeof t === 'string' && t.length < 1e7) clipboard.writeText(t); });
   escuchar('ventana:accion', (accion) => {
     if (!ventana) return;
@@ -800,10 +831,21 @@ else {
   });
   app.on('window-all-closed', () => { externas.parar(); appsMain.parar(); gestor.cerrarTodas(); dejarDeMirar(); if (vigiaCoord) { vigiaCoord.parar(); vigiaCoord = null; } if (servidorHooks) { servidorHooks.cerrar(); servidorHooks = null; } if (process.platform !== 'darwin' || PADDOCK_PRUEBA) app.quit(); });
   let saliendo = false;
+  let guardadoFinal = false, limpiadoAlSalir = false;
   app.on('before-quit', (ev) => {
+    // First pass: ask the renderer for a last board save (it answers with tablero:guardado-final); wait at most 500 ms.
+    if (!guardadoFinal && ventana && !ventana.isDestroyed() && !ventana.webContents.isDestroyed()) {
+      guardadoFinal = true; ev.preventDefault();
+      let listo = false;
+      const seguir = () => { if (listo) return; listo = true; ipcMain.removeListener('tablero:guardado-final', seguir); app.quit(); };
+      ipcMain.once('tablero:guardado-final', seguir);
+      setTimeout(seguir, 500).unref();
+      try { ventana.webContents.send('tablero:guardar-ya'); } catch { seguir(); }
+      return;
+    }
     // Quit is held ~300 ms so consoles that ignored SIGHUP get SIGKILL before the process goes away (the timer in pty.cerrar would not run).
-    if (!saliendo && gestor.vivas() > 0) { saliendo = true; ev.preventDefault(); gestor.matarAlSalir(300, () => app.quit()); return; }
-    gestor.descongelarTodas(); gestor.cerrarTodas(); traspasos.borrarTodo(); exportador.borrarTodo(); motorLocal.parar(); modeloLocal.cancelar(); archivosVista.cerrar(); });
+    if (!saliendo && gestor.vivas() > 0) { saliendo = true; ev.preventDefault(); gestor.descongelarTodas(); gestor.matarAlSalir(300, () => app.quit()); return; }
+    if (!limpiadoAlSalir) { limpiadoAlSalir = true; gestor.descongelarTodas(); gestor.cerrarTodas(); traspasos.borrarTodo(); } exportador.borrarTodo(); motorLocal.parar(); modeloLocal.cancelar(); archivosVista.cerrar(); });
 }
 
 module.exports = { ponerHypr: (h) => { hyprActual = h; }, ponerMusica: (m) => { musica = m; }, externas, zoom, apps: appsMain };

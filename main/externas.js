@@ -8,6 +8,7 @@ const os = require('os');
 const T = require('./transcripto');
 const LR = require('./paddockrun');
 const TM = require('./terminales');
+const AT = require('./atasco-core');
 
 const ID = /^[A-Za-z0-9_-]{1,100}$/;
 const RE_PERMISO = /permis|permission|approv|aprob|allow/i;
@@ -108,6 +109,31 @@ function leerSesiones(dir, { proc = '/proc', cache = new Map() } = {}) {
   return salida;
 }
 
+// Sub-agents a Claude session launched (Agent tool): <projects>/<slug>/<session>/subagents/agent-<id>.{jsonl,meta.json}.
+// Running = meta without `finished` and the transcript written in the last 30 min (a killed session never writes `finished`);
+// a finished one stays 30 s so you see it end. cache = Map file → { mtime, m } (meta parsed only when it changed).
+const SUB_VIVO_MS = 30 * 60000, SUB_FIN_MS = 30000, MAX_SUB = 12;
+function leerSubagentes(dir, { cache = new Map(), ahora = Date.now() } = {}) {
+  let nombres;
+  try { nombres = fs.readdirSync(dir).filter((n) => /^agent-[A-Za-z0-9_-]{1,100}\.meta\.json$/.test(n)); } catch { return []; }
+  const r = [];
+  for (const n of nombres.slice(-300)) {
+    const f = path.join(dir, n), id = n.slice(6, -10);
+    let st, sj; try { st = fs.statSync(f); } catch { continue; }
+    try { sj = fs.statSync(path.join(dir, `agent-${id}.jsonl`)); } catch { sj = st; }
+    const ultimo = Math.max(st.mtimeMs, sj.mtimeMs);
+    let c = cache.get(f);
+    if (!c || c.mtime !== st.mtimeMs) { let m = null; try { m = JSON.parse(fs.readFileSync(f, 'utf8')); } catch {} c = { mtime: st.mtimeMs, m }; cache.set(f, c); }
+    const m = c.m && typeof c.m === 'object' ? c.m : {};
+    const fin = m.finished === true;
+    if (fin ? ahora - ultimo > SUB_FIN_MS : ahora - ultimo > SUB_VIVO_MS) continue;
+    r.push({ id, desc: corto(m.description, 60) || 'Sub-agent', tipo: corto(m.agentType, 30), modelo: corto(m.model, 20), fin,
+      desde: Math.round(sj.birthtimeMs || sj.ctimeMs || ultimo) });
+  }
+  r.sort((a, b) => a.desde - b.desde);
+  return r.slice(-MAX_SUB);
+}
+
 // Builds the list the app shows. propios = Set of pids (Paddock's pty processes and Paddock itself): sessions under them are not "outside".
 function armarLista(sesiones, { propios = new Set(), clientes = null, proc = '/proc', sockets = new Map() } = {}) {
   const l = [];
@@ -174,9 +200,10 @@ function proximaQueNecesita(lista, ultimo = 0) {
 
 // The poller. hypr = { disponible: boolean, run(args[]) → Promise<stdout> } (see zoom.js). alCambiar(lista) runs when something visible changed.
 function crearExternas({ dirClaude = process.env.PADDOCK_CLAUDE_DIR || process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), propios = () => [], hypr = null,
-  alCambiar = () => {}, alVista = () => {}, clasesTerminal = () => TM.CLASES_TERMINAL, bloques = () => [], proc = '/proc', dirSockets, intervaloMs = 1000, ahora = Date.now } = {}) {
+  alCambiar = () => {}, alVista = () => {}, umbralAtasco = () => AT.DEFECTO, clasesTerminal = () => TM.CLASES_TERMINAL, bloques = () => [], proc = '/proc', dirSockets, intervaloMs = 1000, ahora = Date.now } = {}) {
   const dir = path.join(dirClaude, 'sessions'), cache = new Map();
   const esAgente = (x) => !x.tipo;
+  const vigia = AT.crearVigia();   // stuck detector: one record per session
   const tails = new Map(), vistas = new Map();   // id → { t, ruta, buscadoMs } / id → firma of the last view sent
   const confiada = crearConfianza(process.env.CLAUDE_CONFIG_DIR ? path.join(dirClaude, '.claude.json') : path.join(path.dirname(dirClaude), '.claude.json'));
   const pendVisto = new Map(), proyectos = new Map();   // pending sockets: pid → first seen · folder → project (git root)
@@ -218,6 +245,14 @@ function crearExternas({ dirClaude = process.env.PADDOCK_CLAUDE_DIR || process.e
       });
       leerTails();   // titles come from the transcripts: read them before deciding whether the list changed
       for (const x of lista) { if (!esAgente(x)) continue; const w = tails.get(x.id); x.tarea = T.tareaDe(w && w.t, x.nombreSesion, x.fuenteNombre); delete x.nombreSesion; delete x.fuenteNombre; }
+      // Stuck?: working, but the transcript has not grown for N minutes (a running Bash tool gets twice as long).
+      let min = AT.DEFECTO; try { min = umbralAtasco(); } catch {}
+      vigia.limpiar(new Set(lista.map((x) => x.id)));
+      for (const x of lista) {
+        if (!esAgente(x)) continue;
+        const w = tails.get(x.id), o = w && w.ruta ? AT.obsDeTail(w.t) : { tam: null, herramientaLarga: false };
+        if (vigia.evaluar(x.id, { trabajando: x.estado === 'trabajando', ...o, ahora: ahora() }, min).atascado) x.atascado = true;
+      }
       const f = JSON.stringify(lista);
       if (f !== firma) { firma = f; try { alCambiar(lista); } catch {} }
       emitirVistas();
@@ -236,7 +271,7 @@ function crearExternas({ dirClaude = process.env.PADDOCK_CLAUDE_DIR || process.e
       if (!w.ruta && ahora() - w.buscadoMs > Math.min(60000, 3000 * 2 ** w.fallos)) {
         w.buscadoMs = ahora(); w.ruta = T.rutaTranscripto(dirClaude, x.id, x.carpeta, w.fallos >= 2); if (!w.ruta) w.fallos++;
       }
-      if (w.ruta) T.leerNuevo(w.t, w.ruta);
+      if (w.ruta) { T.leerNuevo(w.t, w.ruta); if (!w.subCache) w.subCache = new Map(); x.subagentes = leerSubagentes(w.ruta.replace(/\.jsonl$/, '') + path.sep + 'subagents', { cache: w.subCache, ahora: ahora() }); }
     }
   }
   function emitirVistas() {
@@ -276,4 +311,4 @@ function crearExternas({ dirClaude = process.env.PADDOCK_CLAUDE_DIR || process.e
   return { tick, iniciar, parar, vistaDe, enviarOrden, lista: () => lista, porId: (id) => lista.find((x) => x.id === id) || null, porNumero: (n) => lista.find((x) => x.n === n) || null };
 }
 
-module.exports = { respuestaPara, crearConfianza, armarPendientes, pendIdDe, tipoPedido, estadoSesion, leerStat, procesoVivo, cadena, descendeDe, ventanaDe, infoVentana, leerSesiones, armarLista, proximaQueNecesita, crearExternas };
+module.exports = { leerSubagentes, respuestaPara, crearConfianza, armarPendientes, pendIdDe, tipoPedido, estadoSesion, leerStat, procesoVivo, cadena, descendeDe, ventanaDe, infoVentana, leerSesiones, armarLista, proximaQueNecesita, crearExternas };

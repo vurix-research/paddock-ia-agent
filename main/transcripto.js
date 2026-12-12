@@ -6,12 +6,14 @@
 const fs = require('fs');
 const path = require('path');
 const { StringDecoder } = require('string_decoder');
+const { costoUso } = require('./precios');
 
 const MAX_ENTRADAS = 80;           // display entries kept per session
 const INICIO_BYTES = 192 * 1024;   // first read: the end of the file
 const MAX_LECTURA = 2 * 1024 * 1024; // most bytes read in one pass (a huge jump skips ahead)
 const MAX_LINEA = 1024 * 1024;     // a longer line (image data, a huge tool result) is skipped
 const MAX_PENDIENTES = 64;
+const MAX_COSTOS = 4000;           // message ids remembered to price each message once (the log repeats a message while it streams)
 const MAX_EDITADOS = 40;          // files a session edited, newest kept (to warn when two sessions touch the same file)
 const EDITORES = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
@@ -41,7 +43,7 @@ function textoPrompt(e) {
 }
 
 function nuevoTail() {
-  return { entradas: [], pendientes: new Map(), rev: 0, pos: 0, ino: null, resto: '', ruta: '', lecturas: 0, editados: new Map(), contactos: new Map(), tituloUsuario: '', tituloIA: '', ultimoPrompt: '', ctx: 0, ctxMax: 0 };
+  return { entradas: [], pendientes: new Map(), rev: 0, pos: 0, ino: null, resto: '', ruta: '', lecturas: 0, editados: new Map(), contactos: new Map(), tituloUsuario: '', tituloIA: '', ultimoPrompt: '', ctx: 0, ctxMax: 0, costo: 0, costos: new Map(), costoParcial: false };
 }
 function empujar(t, e) { t.entradas.push(e); if (t.entradas.length > MAX_ENTRADAS) t.entradas.splice(0, t.entradas.length - MAX_ENTRADAS); t.rev++; }
 
@@ -78,6 +80,13 @@ function aplicar(t, e) {
   if (u && typeof u === 'object') {
     const n = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens'].reduce((s, k) => s + (Number.isFinite(u[k]) && u[k] > 0 ? u[k] : 0), 0);
     if (n > 0 && n !== t.ctx) { t.ctx = n; if (n > t.ctxMax) t.ctxMax = n; t.rev++; }
+    // Estimated cost: each message once (a repeated id replaces its earlier line, the last one has the final output count).
+    const usd = costoUso(e.message.model, u), id = typeof e.message.id === 'string' ? e.message.id : '';
+    if (usd !== null && usd > 0) {
+      const previo = id && t.costos ? t.costos.get(id) || 0 : 0;
+      if (id && t.costos) { t.costos.delete(id); t.costos.set(id, usd); if (t.costos.size > MAX_COSTOS) t.costos.delete(t.costos.keys().next().value); }
+      if (usd !== previo) { t.costo = Math.max(0, (t.costo || 0) + usd - previo); t.rev++; }
+    }
   }
   const c = e.message && e.message.content;
   if (typeof c === 'string') { if (c.trim()) empujar(t, { k: 'a', t: recorte(c, 1200) }); return; }
@@ -144,6 +153,7 @@ function leerNuevo(t, ruta) {
   if (!t.lecturas) { desde = Math.max(0, st.size - INICIO_BYTES); saltarPrimera = desde > 0; }
   else if (st.size - desde > MAX_LECTURA) { desde = st.size - MAX_LECTURA; saltarPrimera = true; t.resto = ''; }
   const n = st.size - desde;
+  if (desde > 0 && (!t.lecturas || saltarPrimera)) t.costoParcial = true;   // the cost only counts what was read
   t.lecturas++;
   if (n <= 0) { t.pos = st.size; return false; }
   let fd;
@@ -160,7 +170,7 @@ function leerNuevo(t, ruta) {
     return t.rev !== antes;
   } catch { return false; } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
 }
-function reiniciar(t) { t.tituloUsuario = ''; t.tituloIA = ''; t.ultimoPrompt = ''; t.entradas = []; t.pendientes = new Map(); t.pos = 0; t.ino = null; t.resto = ''; t.dec = null; t.lecturas = 0; t.editados = new Map(); t.contactos = new Map(); t.rev++; }
+function reiniciar(t) { t.tituloUsuario = ''; t.tituloIA = ''; t.ultimoPrompt = ''; t.entradas = []; t.pendientes = new Map(); t.pos = 0; t.ino = null; t.resto = ''; t.dec = null; t.lecturas = 0; t.editados = new Map(); t.contactos = new Map(); t.costo = 0; t.costos = new Map(); t.costoParcial = false; t.rev++; }
 
 // Where the transcript of a session lives. The folder name is the cwd with every non-alphanumeric character as "-"; when that
 // guess is wrong, every project folder is looked at once (the answer is cached by the caller).
@@ -232,6 +242,6 @@ function pedido(t, estado) {
 
 // The view sent to the page.
 // ctx: tokens in use; ventana: 200k unless the session has gone past that (then it runs with the 1M window).
-const vista = (t, estado) => ({ rev: t.rev, entradas: t.entradas.map((e) => ({ ...e })), pedido: pedido(t, estado), editados: [...(t.editados || new Map())], contactos: [...(t.contactos || new Map())], ...(t.ctx ? { ctx: t.ctx, ventana: t.ctxMax > 200000 ? 1000000 : 200000 } : {}) });
+const vista = (t, estado) => ({ rev: t.rev, entradas: t.entradas.map((e) => ({ ...e })), pedido: pedido(t, estado), editados: [...(t.editados || new Map())], contactos: [...(t.contactos || new Map())], ...(t.ctx ? { ctx: t.ctx, ventana: t.ctxMax > 200000 ? 1000000 : 200000 } : {}), ...(t.costo > 0 ? { costo: Math.round(t.costo * 10000) / 10000, costoParcial: !!t.costoParcial } : {}) });
 
 module.exports = { palabras, tareaDe, tieneConversacion, MAX_ENTRADAS, INICIO_BYTES, detalle, resumenHerramienta, textoPrompt, nuevoTail, aplicar, aplicarTexto, leerNuevo, rutaTranscripto, pedido, vista, preguntasDe };

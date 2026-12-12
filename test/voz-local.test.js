@@ -63,6 +63,35 @@ test('download: nothing exists before asking; after it, every file is there with
   pedidos.length = 0; await m.descargar(); assert.strictEqual(pedidos.length, 0);
 });
 
+test('download: a file counts only with a valid .ok marker; one without it is hashed once, a tampered one is dropped', async () => {
+  const dir = tmp(), pedidos = [];
+  const m = VL.crearModeloLocal({ dir, fetchFn: fetchFalso({}, pedidos), modelo: modeloFalso() });
+  await m.descargar();
+  const f = path.join(m.carpeta, 'onnx/modelo.onnx');
+  assert.ok(fs.existsSync(f + '.ok')); assert.strictEqual(m.instalado(), true);
+  fs.unlinkSync(f + '.ok'); assert.strictEqual(m.instalado(), false);               // right size, no marker: not trusted
+  pedidos.length = 0; await m.descargar();                                           // hashed once, marker restored, no download
+  assert.strictEqual(pedidos.length, 0); assert.strictEqual(m.instalado(), true);
+  const malo = Buffer.alloc(fs.statSync(f).size, 9); fs.writeFileSync(f, malo); fs.utimesSync(f, new Date(Date.now() + 5000), new Date(Date.now() + 5000));       // same size, different content
+  assert.strictEqual(m.instalado(), false);
+  await m.descargar(); assert.ok(pedidos.length > 0); assert.deepStrictEqual(fs.readFileSync(f), DATOS['onnx/modelo.onnx']);
+});
+
+test('older install without .ok markers: verified in the background (no download); a tampered file stays not installed', async () => {
+  const dir = tmp(), pedidos = [], avisos = [];
+  await VL.crearModeloLocal({ dir, fetchFn: fetchFalso({}, pedidos), modelo: modeloFalso(), verificarAlCrear: false }).descargar();
+  const m = VL.crearModeloLocal({ dir, fetchFn: fetchFalso({}, pedidos), modelo: modeloFalso(), verificarAlCrear: false, alVerificado: (e) => avisos.push(e) });
+  for (const a of modeloFalso().archivos) fs.unlinkSync(path.join(m.carpeta, a.ruta) + '.ok');
+  assert.strictEqual(m.instalado(), false);
+  pedidos.length = 0;
+  assert.strictEqual(await m.verificar(), true);
+  assert.strictEqual(pedidos.length, 0); assert.strictEqual(m.instalado(), true); assert.strictEqual(avisos.at(-1).instalado, true);
+  const f = path.join(m.carpeta, 'onnx/modelo.onnx');
+  fs.unlinkSync(f + '.ok'); fs.writeFileSync(f, Buffer.alloc(fs.statSync(f).size, 9));
+  assert.strictEqual(await m.verificar(), false); assert.strictEqual(m.instalado(), false);
+  assert.strictEqual(await m.verificar(), false);   // not hashed again in a loop
+});
+
 test('download: a file that does not match its SHA-256 or size is thrown away and reported', async () => {
   const dir = tmp();
   const malo = Buffer.alloc(DATOS['onnx/modelo.onnx'].length, 7);

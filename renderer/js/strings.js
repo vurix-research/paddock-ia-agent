@@ -2,6 +2,11 @@
 const plural = (n, uno, varios) => (n === 1 ? uno : varios);
 
 export const S = {
+  tablero: {
+    noGuardado: 'The board could not be saved. Changes are kept until you change something again.',
+    consolasPerdidas: (n) => `${n} ${plural(n, 'console was', 'consoles were')} left out: the board holds at most 32.`,
+    noLeido: 'The saved board could not be read. Saving is turned off so your data is not overwritten.',
+  },
   estados: { trabajando: 'Working', necesita: 'Needs you', listo: 'Ready', error: 'Error', detenida: 'Stopped', pausada: 'Paused' },
 
   // ---- window and top bar
@@ -196,6 +201,7 @@ export const S = {
   dialogo: {
     atras: 'Back',
     aceptar: 'OK', cancelar: 'Cancel', pegar: 'Paste',
+    sinSandbox: "Chromium's sandbox is off on this system (AppArmor blocks it for an AppImage or .tar.gz). Install the .deb/.rpm, or run: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0",
     pegarTitulo: (n) => `You are about to paste ${n} lines`, masLineas: (n) => `… and ${n} more`, noPreguntar: "Don't ask again",
   },
 
@@ -403,6 +409,11 @@ export const S = {
     limiteAviso: (hora) => (hora ? `Usage limit reached · back at ${hora}` : 'Usage limit reached'),
     perfilDefecto: 'Default',
   },
+  presupuesto: {
+    titulo: 'Budget alert', pausar: 'Pause all',
+    plan: (nombre, pct, umbral) => `${nombre}: plan at ${Math.round(pct)} % of the 5-hour window (alert at ${umbral} %)`,
+    usd: (hoy, limite) => `Estimated cost today ${hoy}, over your ${limite} limit`,
+  },
   uso: {
     titulo: 'Usage', boton: 'Usage (tokens per day)', cerrar: 'Close', aria: 'Token usage',
     mes: (et) => `This month · ${et}`, tokens: 'tokens',
@@ -412,6 +423,7 @@ export const S = {
     otras: 'Other sessions', leyendo: 'Reading transcripts…', error: 'Could not read the transcripts',
     entrada: 'input', salida: 'output', cacheLeida: 'cache read', cacheCreada: 'cache write', total: 'total',
     archivos: (n) => `${n} transcript${n === 1 ? '' : 's'}`,
+    costo: 'est. cost', costoTitulo: 'Estimated API-equivalent cost; your plan may not charge this', costoRango: (u) => `${u} est.`,
   },
   rendimiento: {
     titulo: 'System', boton: 'System (CPU, memory, disk, battery and what each card uses)', cerrar: 'Close', aria: 'System',
@@ -463,6 +475,38 @@ export const S = {
     preparar: 'Setup command, runs first in each new worktree console (optional)', prepararPh: 'npm install', guardar: 'Save',
   },
 
+  // ---- worktree diff review
+  diff: {
+    panel: 'Worktree review', titulo: (rama, base) => `${rama} vs ${base}`, tituloSolo: 'Worktree review',
+    resumen: (n, a, d) => `${n === 1 ? '1 file' : `${n} files`} · +${a} −${d}`,
+    modoCommits: 'Commits', modoTodo: 'Including uncommitted', cargando: 'Loading…', sinCambios: 'No changes: this branch has nothing the base branch lacks.',
+    fallo: 'Could not read the diff.', binario: 'binary', grande: 'This file is binary or too large to show.', sinTexto: 'No text changes to show.',
+    truncado: 'The diff is cut here: it is too long.', truncadoLista: (n, t) => `Showing ${n} of ${t} files.`,
+    pendientes: (n) => `${n === 1 ? '1 uncommitted change is' : `${n} uncommitted changes are`} not included.`,
+    feedbackPh: 'Feedback for the agent (Ctrl Enter to send)', enviar: 'Send feedback', descartar: 'Discard worktree…', cerrar: 'Close',
+    enviada: (n) => `Feedback sent to ${n}.`, enCola: (n) => `Feedback queued for ${n}.`, rechazada: (n) => `${n} could not receive it.`,
+    revisar: 'Review changes', revisarPaleta: 'Review worktree diff', revisarClaves: 'worktree diff review changes merge branch',
+  },
+
+  // ---- Same task in N agents
+  paralelo: {
+    paleta: 'Run in parallel…', paletaSub: 'Same task in 2–4 agents, each in its own worktree', paletaClaves: 'parallel same task several agents compare worktrees race',
+    comparar: 'Compare', compararTitulo: 'Compare this parallel run and pick a winner', compararPaleta: 'Compare parallel run', compararSub: 'Pick the best result, merge it and discard the rest',
+    titulo: 'Run in parallel', dialogoAria: 'Run the same task in several agents', carpeta: 'Repository folder', elegirCarpeta: 'Choose…', carpetaDialogo: 'Folder of the git repository',
+    cuantos: 'Agents', agente: (i) => `Agent ${i}`, tarea: 'Task (sent to every agent)', tareaPh: 'Describe the task. Each agent gets the same text…', lanzar: 'Start', cancelar: 'Cancel',
+    ayuda: 'Each agent works in its own worktree and branch. Compare the results afterwards and keep one.',
+    sinCarpeta: 'Choose a folder first.', cantidadMal: 'Pick 2 to 4 agents.', sinAgente: 'Every row needs an installed agent.', sinTarea: 'Write the task first.', tareaLarga: (n) => `The task is too long (max ${n} characters).`,
+    sucio: 'This folder has uncommitted changes. The worktrees start from the last commit and will not include them.',
+    creando: (i, n) => `Creating worktree ${i} of ${n}…`, lanzado: (n) => `${n} agents started on the same task.`, parcial: (hechos, n, e) => `Only ${hechos} of ${n} started: ${e}`,
+    estadoVivo: 'running', cerrada: 'console closed', sinWorktree: 'worktree missing',
+    stats: (c, a, d, f) => `${c === 1 ? '1 commit' : `${c} commits`} · ${f === 1 ? '1 file' : `${f} files`} · +${a} −${d}`, sinCommits: 'No commits yet. Ask the agent to commit its work.',
+    pendientes: (n) => `${n === 1 ? '1 uncommitted change' : `${n} uncommitted changes`} (not merged)`, conflictos: (l) => `Conflicts: ${l.slice(0, 4).join(', ')}${l.length > 4 ? '…' : ''}`, limpio: 'Merges cleanly',
+    abrirDiff: 'Open diff', ganador: 'Pick as winner', cargando: 'Loading…', cerrar: 'Close', actualizar: 'Refresh',
+    titulo2: (t) => `Parallel run: ${t}`, cerradoNota: 'This run is closed: a winner was merged.',
+    sinCommitsGanador: 'The winner has no commits yet. Ask the agent to commit its work first.', conflictosGanador: (l) => `The winner conflicts with the base branch in: ${l.join(', ')}`,
+    resuelto: (r) => `Merged ${r}. The other worktrees were removed.`, sinGrupo: 'There is no active parallel run.', demasiados: 'Too many parallel runs. Close one first.', fallo: 'Could not read this worktree.',
+  },
+
   // ---- Obsidian cloud
   obsidian: {
     marca: 'Obsidian', nota: (n) => plural(n, 'note', 'notes'),
@@ -492,7 +536,7 @@ export const S = {
     cancelar: 'Cancel', agregar: 'Add', guardar: 'Save',
     boveda: 'Vault', bovedaNotas: (n) => `${n} ${plural(n, 'note', 'notes')} in the cloud`, bovedaVacia: 'The cloud in the middle comes from here.',
     sinElegir: 'Not chosen', cambiar: 'Change…', elegir: 'Choose…', quitar: 'Remove',
-    secConsolas: 'Consoles', secAvisos: 'Alerts', secAgentes: 'Agents',
+    secConsolas: 'Consoles', secInicio: 'Start', secAvisos: 'Alerts', secAgentes: 'Agents',
     carpetaDefecto: 'Default folder', carpetaDefectoAyuda: 'New consoles work here unless you pick another folder. The AI can read and change the files in it.', carpetaPersonal: '(home folder)', carpetaDialogo: 'Default folder',
     abrirAgentes: 'Open new agents', abrirAgentesAyuda: 'Outside: its own terminal window, which keeps working even if you close Paddock. Inside Paddock: a console card on the board.',
     abrirFuera: 'Outside', abrirDentro: 'Inside Paddock',
@@ -514,7 +558,10 @@ export const S = {
     notionPrivacidad: 'Read-only: Paddock only reads the pages you share with the connection and never writes to Notion.',
     pizarra: 'Show whiteboard tools',
     letra: 'Font size', letraAyuda: 'For every terminal.', mas: 'Larger', menos: 'Smaller',
+    avisoPlan: 'Alert at plan usage', avisoPlanAyuda: 'Warns once per 5-hour window when the plan reaches this level, with a Pause all button.', avisoPlanNo: 'Off', avisoPlanPct: (n) => `${n} %`,
+    avisoUsd: 'Alert at daily cost (USD)', avisoUsdAyuda: 'Warns once per day when the estimated API-equivalent cost reaches this amount. 0 = off.',
     notif: 'System notification', notifAyuda: 'When a console needs you and the window is not focused.',
+    guiaVacia: 'Start buttons on an empty board', guiaVaciaAyuda: 'Shows Terminal, Agent and Open a page when the space has nothing open. Turn it off for a clean board.',
     pegado: 'Warn before pasting several lines', pegadoAyuda: 'Asks for confirmation before pasting more than one line.',
     acento: 'Accent color', otroColor: 'Another color', tema: 'Theme', temaAyuda: 'Dark is easier on the eyes at night. Terminals stay dark.', oscuro: 'Dark', claro: 'Light',
     vidrio: 'Glass effect', vidrioAyuda: 'Blur behind bars, menus and panels. Turn it off if the board feels slow (integrated graphics).',
@@ -653,6 +700,21 @@ export const S = {
     resultado: { objetivo: 'Goal met', tope: 'Cap reached', detenido: 'Stopped', consola: 'Console closed' },
     sinCarpeta: 'The console has no folder yet',
   },
+  // ---- prompt queue (one per agent)
+  filas: {
+    titulo: 'Prompt queue', dialogoAria: 'Prompt queue', menu: 'Prompt queue…', menuSub: (n) => (n ? `${n} waiting` : 'Send prompts one by one when it is Ready'),
+    paleta: 'Queue a prompt for the focused agent', paletaSub: 'Goes out by itself each time the agent is Ready',
+    ayuda: 'Each prompt goes out when the agent has been Ready for a moment. Queues come back paused after a restart.',
+    vacia: 'Nothing queued yet', nuevo: 'Add a prompt', nuevoPh: 'Next prompt to send…', agregar: 'Add', cerrar: 'Close',
+    subir: 'Move up', bajar: 'Move down', borrar: 'Remove', pausar: 'Pause queue', reanudar: 'Resume queue', enviarYa: 'Send next now',
+    badge: (n) => `Queue · ${n}`, badgePausada: (n) => `Queue · ${n} · paused`, badgeEspera: (n) => `Queue · ${n} · waiting for laps`,
+    badgeTitulo: (n, estado) => `${n} queued prompt${n === 1 ? '' : 's'} · ${estado}`, abrir: 'Open the queue',
+    estado: { activa: 'sends when Ready', pausada: 'paused', espera: 'waiting for the laps on this console' },
+    sinRecibir: (n) => `${n} does not take orders from here (start it with paddock-run)`,
+    sinAgente: 'Focus an agent first', rechazada: (n) => `Queue paused: ${n} did not take the prompt`,
+    enviada: (n) => `Queued prompt sent to ${n}`, restauradas: (n) => `${n} prompt queue${n === 1 ? '' : 's'} came back paused`,
+    sinDestino: 'That agent is not available right now',
+  },
   // ---- notes, kanban, drawing, diagrams, memory
   avisoNuevas: { texto: (n) => `New: ${n || 'card'}`, ir: (n) => `Go to the new card ${n || ''}`.trim() },
   // Empty board guide (center of an empty space)
@@ -746,9 +808,10 @@ export const S = {
     fallo: (e) => e || 'Could not jump to that terminal.',
     maximizada: 'Maximized by Paddock',
     sinActividad: 'No activity to show yet.',
+    subagentes: (vivos, total) => vivos ? `Sub-agents · ${vivos} running` : plural(total, 'Sub-agent · done', 'Sub-agents · done'), subListo: 'done',
     pidePermiso: 'Needs your permission', pidePregunta: 'Asks you a question', saltarResponder: 'Press Enter to jump and answer in the terminal',
     cerrarTarjeta: 'Remove this card', cerrarVentanaBoton: 'Close this terminal (asks first)', lista: 'Outside sessions', renombrar: 'Double-click to rename',
-    ordenes: 'orders', escribir: 'Write to this agent… (Enter sends, Shift+Enter new line)', escribirAria: (n) => `Write to ${n}`, escribirCola: (n) => `${n} is busy: your message waits in line`, escribirFallo: (e) => e || 'Could not send it to that terminal.', dictar: 'Hold to dictate to this agent', imagenFallo: (e) => `Could not attach that picture${e ? `: ${e}` : '.'}`, imagenGrande: 'The picture is too big.', archivoFallo: 'Could not read where that file is.', respSi: 'Yes', ctx: (p) => `ctx ${p}%`, ctxTitulo: (k, w) => `Context in use: ${k}k of ${w}k tokens. Near the top, /compact or /clear keeps it fast.`, respSiempre: "Yes, don't ask again", respNo: 'No', oSaltar: 'Or press Enter to jump to the terminal', recibeOrdenes: 'Can receive orders: it was started with paddock-run (@name text in the order bar, or paddock send)',
+    ordenes: 'orders', escribir: 'Write to this agent… (Enter sends, Shift+Enter new line)', escribirAria: (n) => `Write to ${n}`, escribirCola: (n) => `${n} is busy: your message waits in line`, escribirFallo: (e) => e || 'Could not send it to that terminal.', dictar: 'Hold to dictate to this agent', imagenFallo: (e) => `Could not attach that picture${e ? `: ${e}` : '.'}`, imagenGrande: 'The picture is too big.', archivoFallo: 'Could not read where that file is.', respSi: 'Yes', costoTitulo: 'Estimated API-equivalent cost; your plan may not charge this', costoParcial: '(Counted from the recent part of the log only.)', ctx: (p) => `ctx ${p}%`, ctxTitulo: (k, w) => `Context in use: ${k}k of ${w}k tokens. Near the top, /compact or /clear keeps it fast.`, respSiempre: "Yes, don't ask again", respNo: 'No', oSaltar: 'Or press Enter to jump to the terminal', recibeOrdenes: 'Can receive orders: it was started with paddock-run (@name text in the order bar, or paddock send)',
     soloLectura: 'read-only', soloLecturaAyuda: 'This agent was not started with paddock-run, so Paddock can only watch it. Start new ones with Ctrl+T, or run: paddock-run claude',
     abiertaFuera: (ws) => (ws ? `Opened in a new terminal on workspace ${ws}` : 'Opened in a new terminal'),
     fallaFuera: (e) => `${e || 'Could not open an outside terminal.'} Opening it inside Paddock instead.`,
@@ -786,10 +849,20 @@ export const S = {
     empezar: 'Start', pausa: 'Pause', seguir: 'Resume', reiniciar: 'Reset', terminado: 'Timer finished',
   },
   // ---- command palette (Ctrl K on the board, Ctrl Shift E anywhere)
+  // Stuck agent alert (working, but its transcript has not grown for a while)
+  atasco: {
+    insignia: 'stuck?', titulo: (m) => `Working, but nothing new in its transcript for ${m}+ minutes. It may be stuck: take a look.`,
+    aviso: (m) => `Looks stuck: no progress for ${m}+ minutes.`,
+    ajuste: 'Stuck agent alert', ajusteAyuda: 'Flags an agent that is working but whose transcript has not grown for this long (a long Bash command gets twice as long).',
+    apagado: 'Off', minutos: (m) => `${m} min`,
+  },
   paleta: {
     titulo: 'Search everything', buscar: 'Search actions, consoles, spaces, notes, agents…', nada: 'Nothing matches',
     elegir: 'choose', abrir: 'open', cerrar: 'close',
-    grupos: { recientes: 'Recent', acciones: 'Actions', consolas: 'Consoles and outside sessions', espacios: 'Spaces', notas: 'Notes', catalogo: 'Agents to add' },
+    grupos: { recientes: 'Recent', acciones: 'Actions', consolas: 'Consoles and outside sessions', espacios: 'Spaces', notas: 'Notes', catalogo: 'Agents to add', sesiones: 'Past conversations' },
+    buscarSesiones: 'Search past conversations…', buscarSesionesSub: 'Type ? and a word to look through old Claude Code conversations', claveBuscar: 'search history find old past sessions resume conversation',
+    sesionesAyuda: 'Type at least 2 letters to search your past Claude Code conversations', buscando: 'Searching…', sinSesiones: 'No past conversation matches', sesionRol: (r) => (r === 'u' ? 'You' : 'Claude'), retomando: 'Resuming…',
+    sesionFallo: 'Could not search the conversations.', sesionSinClaude: 'Claude Code is not set up as an agent, so it cannot resume it.', sesionSinCarpeta: 'The folder of that conversation no longer exists.',
     nuevaClaude: 'New Claude Code', nuevaShell: 'New plain shell', grupoSub: '2 to 8 terminals at once, grouped',
     notaSub: 'A sticky note in the middle of the view', listaSub: 'A checklist in the middle of the view', dibujarSub: 'Pencil on the board',
     musicaSub: 'What is playing on this computer', widget: 'Widget', pausaSub: 'Freeze or thaw every console in Paddock',

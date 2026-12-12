@@ -269,6 +269,121 @@ async function quitarWorktree(cwd, opc = {}) {
   return { ok: true, salida: salida.trim(), raiz: r.raiz };
 }
 
+// `git diff --numstat -z -M` → [{ ruta, de?, adds, dels, binario }]. Binary files print "-\t-"; a rename prints an empty path then old and new as separate fields.
+function parsearNumstat(texto) {
+  const f = String(texto).split('\0'), out = [];
+  for (let i = 0; i < f.length; i++) {
+    const m = /^(-|\d+)\t(-|\d+)\t(.*)$/s.exec(f[i]);
+    if (!m) continue;
+    const binario = m[1] === '-' && m[2] === '-';
+    let ruta = m[3], de;
+    if (!ruta) { de = f[i + 1] || ''; ruta = f[i + 2] || ''; i += 2; }
+    if (!ruta) continue;
+    out.push({ ruta, ...(de ? { de } : {}), adds: binario ? 0 : Number(m[1]), dels: binario ? 0 : Number(m[2]), binario });
+  }
+  return out;
+}
+
+const MAX_ARCHIVOS_DIFF = 500, MAX_LINEAS_ARCHIVO = 5000, MAX_BYTES_DIFF = 256 * 1024;
+// Never runs repo-controlled diff drivers: --no-ext-diff and --no-textconv.
+const DIFF_SEGURO = ['-c', 'core.quotepath=off', 'diff', '--no-ext-diff', '--no-textconv', '--no-color'];
+
+// Files changed by the worktree's branch. modo 'commits' = base...rama; 'todo' = merge-base vs the working tree (uncommitted included).
+// → { ok, rama, base, modo, archivos, total, truncado, pendientes, cmp } | { ok: false, error }
+async function diffWorktree(cwd, modo, opc) {
+  const w = await infoWorktree(cwd, opc);
+  if (!w || !w.enlazado) return { ok: false, error: 'This console is not in a worktree.' };
+  const rama = await ramaActual(w.raiz, opc);
+  if (!rama) return { ok: false, error: 'The worktree is not on a branch (detached HEAD).' };
+  if (!w.base) return { ok: false, error: 'The main checkout is not on a branch (detached HEAD).' };
+  if (rama === w.base) return { ok: false, error: 'The worktree is on the same branch as the main checkout.' };
+  modo = modo === 'todo' ? 'todo' : 'commits';
+  let cmp = `${w.base}...${rama}`;
+  if (modo === 'todo') {
+    const mb = await git(w.raiz, lectura(['merge-base', w.base, rama]), opc);
+    if (mb.codigo !== 0 || !mb.salida.trim()) return { ok: false, error: 'No common ancestor with the base branch.' };
+    cmp = mb.salida.trim();
+  }
+  const d = await git(w.raiz, lectura([...DIFF_SEGURO, '--numstat', '-z', '-M', cmp]), opc);
+  if (d.codigo !== 0) return { ok: false, error: juntar(d) || 'git diff failed.' };
+  const todos = parsearNumstat(d.salida);
+  return { ok: true, rama, base: w.base, modo, archivos: todos.slice(0, MAX_ARCHIVOS_DIFF), total: todos.length, truncado: todos.length > MAX_ARCHIVOS_DIFF,
+    pendientes: Math.max(0, await sucios(w.raiz, false, opc)), cmp, raiz: w.raiz };
+}
+
+// Unified diff of ONE file of that list (any other path is rejected). Binary or huge files are not fetched.
+// → { ok, ruta, texto, truncado } | { ok, grande: true } | { ok: false, error }
+async function diffArchivo(cwd, modo, ruta, opc) {
+  const l = await diffWorktree(cwd, modo, opc);
+  if (!l.ok) return l;
+  const a = l.archivos.find((x) => x.ruta === ruta);
+  if (!a) return { ok: false, error: 'That file is not in the diff.' };
+  if (a.binario || a.adds + a.dels > MAX_LINEAS_ARCHIVO) return { ok: true, ruta, grande: true };
+  const d = await git(l.raiz, lectura([...DIFF_SEGURO, '--unified=3', '-M', l.cmp, '--', ...(a.de ? [a.de] : []), a.ruta]), opc);
+  if (d.codigo === -1) return { ok: true, ruta, grande: true }; // output over the buffer
+  if (d.codigo !== 0) return { ok: false, error: juntar(d) || 'git diff failed.' };
+  const truncado = Buffer.byteLength(d.salida) > MAX_BYTES_DIFF;
+  return { ok: true, ruta, texto: truncado ? d.salida.slice(0, MAX_BYTES_DIFF) : d.salida, truncado };
+}
+
+// ---------- same task in N agents: stats and picking a winner ----------
+// Numbers to compare one worktree with the others: commits, files and lines against the base, uncommitted files, merge check.
+// → { ok, rama, commits, archivos, adds, dels, pendientes, limpio, conflictos } | { ok: false, error }
+async function statsWorktree(cwd, opc) {
+  const d = await diffWorktree(cwd, 'commits', opc);
+  if (!d.ok) return d;
+  const f = await revisarFusion(cwd, opc);
+  if (!f.ok) return f;
+  return { ok: true, rama: d.rama, base: d.base, commits: f.commits, archivos: d.total, adds: d.archivos.reduce((a, x) => a + x.adds, 0), dels: d.archivos.reduce((a, x) => a + x.dels, 0),
+    pendientes: d.pendientes, limpio: f.limpio, conflictos: f.conflictos };
+}
+
+// Merges the winner's branch into the main checkout, then (only if that worked) removes each loser's worktree and branch. All paths must be
+// linked worktrees of the SAME repo. ONE native confirmation (opc.confirmar) lists everything that will happen.
+// → { ok, salida, pasos: [text] } | { ok: false, salida, cancelado? }
+async function resolverParalelo(ganador, perdedores, opc = {}) {
+  const lista = Array.isArray(perdedores) ? perdedores.filter((x) => typeof x === 'string' && x) : [];
+  if (typeof ganador !== 'string' || !ganador) return { ok: false, salida: 'No winner was given.' };
+  if (!lista.length || lista.length > 3) return { ok: false, salida: 'Give between 1 and 3 worktrees to discard.' };
+  const g = await infoWorktree(ganador, opc);
+  if (!g || !g.enlazado) return { ok: false, salida: 'The winner is not in a worktree.' };
+  const vistas = new Set([g.raiz]), perd = [];
+  for (const p of lista) {
+    const w = await infoWorktree(p, opc);
+    if (!w || !w.enlazado) return { ok: false, salida: `${p} is not a worktree. Nothing was changed.` };
+    if (w.principal !== g.principal) return { ok: false, salida: `${w.raiz} belongs to another repository. Nothing was changed.` };
+    if (vistas.has(w.raiz)) return { ok: false, salida: 'The winner cannot be discarded, and a worktree can only be listed once. Nothing was changed.' };
+    vistas.add(w.raiz);
+    const q = await revisarQuitar(p, opc);
+    if (!q.ok) return { ok: false, salida: q.error };
+    perd.push(q);
+  }
+  const r = await revisarFusion(ganador, opc);
+  if (!r.ok) return { ok: false, salida: r.error };
+  if (!r.limpio) return { ok: false, salida: `The winner would conflict in ${r.conflictos.length} file${r.conflictos.length === 1 ? '' : 's'}${r.conflictos.length ? ': ' + r.conflictos.slice(0, 5).join(', ') : ''}. Nothing was changed.` };
+  if (r.principalSucio) return { ok: false, salida: `The main checkout (${r.principal}) has uncommitted changes. Commit or stash them first.` };
+  if (!r.commits) return { ok: false, salida: `${r.rama} has no commits yet. Ask the agent to commit its work first.` };
+  if (typeof opc.confirmar === 'function') {
+    const n = r.commits === 1 ? '1 commit' : `${r.commits} commits`;
+    const quitar = perd.map((q) => `- ${q.rama || path.basename(q.raiz)}: delete worktree ${q.raiz}${q.rama ? ' and its branch' : ''}${q.pendientes ? `; ${q.pendientes} uncommitted change${q.pendientes === 1 ? '' : 's'} will be lost` : ''}${q.sinFusionar ? `; ${q.sinFusionar} commit${q.sinFusionar === 1 ? '' : 's'} will be lost` : ''}`);
+    const ok = await opc.confirmar({ mensaje: `Merge ${r.rama} into ${r.base} and delete ${perd.length} other worktree${perd.length === 1 ? '' : 's'}?`,
+      detalle: [`Merge: ${n}, no conflicts.${r.pendientes ? ` Not included: ${r.pendientes} uncommitted change${r.pendientes === 1 ? '' : 's'} in the winner.` : ''}`, r.principal, '', 'Then delete:', ...quitar].join('\n'), si: 'Merge and delete' });
+    if (!ok) return { ok: false, cancelado: true, salida: 'Cancelled. Nothing was changed.' };
+  }
+  const m = await git(r.principal, ['merge', '--no-edit', r.rama], { ...opc, timeout: 60000 });
+  if (m.codigo !== 0) { await git(r.principal, ['merge', '--abort'], opc); return { ok: false, salida: (juntar(m) + '\nThe merge was aborted; nothing was deleted.').trim() }; }
+  const pasos = [juntar(m) || `Merged ${r.rama} into ${r.base}.`];
+  for (const q of perd) {
+    const x = await git(r.principal, ['worktree', 'remove', '--force', q.raiz], { ...opc, timeout: 60000 });
+    pasos.push(x.codigo === 0 ? `Removed ${q.raiz}.` : `Could not remove ${q.raiz}: ${juntar(x) || 'git worktree remove failed.'}`);
+    if (x.codigo === 0 && q.rama) {
+      const b = await git(r.principal, ['branch', '-D', q.rama], opc);
+      pasos.push(b.codigo === 0 ? `Deleted branch ${q.rama}.` : `Could not delete branch ${q.rama}: ${juntar(b)}`);
+    }
+  }
+  return { ok: true, salida: pasos.join('\n'), pasos, raices: perd.map((q) => q.raiz) };
+}
+
 // Settings of the repo a folder belongs to: { repo, copiar, preparar }.
 async function ajustesDeCarpeta(cwd, ajustes, opc) {
   const w = await infoWorktree(cwd, opc);
@@ -278,5 +393,5 @@ async function ajustesDeCarpeta(cwd, ajustes, opc) {
 
 module.exports = {
   COPIAR_DEFECTO, sugerirRama, carpetaPara, limpiarAjustes, limpiarAjusteRepo, ajusteDe, globARegex, coincide, urlComparar, versionSirve,
-  validarRama, sugerir, copiarIgnorados, crearWorktree, preparacionDe, revisarFusion, fusionar, prepararPR, revisarQuitar, quitarWorktree, ajustesDeCarpeta,
+  validarRama, sugerir, copiarIgnorados, crearWorktree, preparacionDe, revisarFusion, fusionar, prepararPR, parsearNumstat, diffWorktree, diffArchivo, statsWorktree, resolverParalelo, revisarQuitar, quitarWorktree, ajustesDeCarpeta,
 };

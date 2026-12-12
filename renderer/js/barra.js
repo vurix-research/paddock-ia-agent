@@ -144,7 +144,7 @@ export function crearBarra({ consolas, equipos = () => [], externas = () => [] }
 
   campo.addEventListener('input', () => { sel = 0; pos = -1; actualizarLista(); actualizarPista(); });
   campo.addEventListener('focus', actualizarPista);
-  setInterval(() => { if (document.activeElement === campo) actualizarPista(); }, 1000);   // a console may start asking while you type
+  setInterval(() => { if (!document.hidden && document.activeElement === campo) actualizarPista(); }, 1000);   // a console may start asking while you type
   campo.addEventListener('click', actualizarLista);
   campo.addEventListener('blur', () => setTimeout(() => { cerrarLista(); pista.hidden = true; }, 120));
   campo.addEventListener('keydown', (e) => {

@@ -3,7 +3,7 @@
 import { h, base, corta, NS } from './dom.js';
 import { icono } from './iconos.js';
 import { S } from './strings.js';
-import { armarBarras, formatoTokens, pesoSegmento, techo, METRICAS } from './uso-core.js';
+import { armarBarras, formatoTokens, formatoUsd, pesoSegmento, techo, METRICAS } from './uso-core.js';
 
 // calm, desaturated series (the accent is not a data color: it stays for what is active)
 const COLORES = ['#D4D4D8', '#8FA3BF', '#9DB89A', '#C9B48A', '#A99BBE', '#C49AAE'];
@@ -61,6 +61,7 @@ export function crearUso({ consolas, home, alAbrir = () => {} }) {
     const det = [0, 0, 0, 0]; for (const v of Object.values(dia.porModelo)) for (let i = 0; i < 4; i++) det[i] += v[i];
     tip = h('div', { class: 'uso-tip' }, h('div', { class: 'uso-tip-t' }, b.dia, h('b', {}, formatoTokens(b.total))),
       ...(filas.length ? filas : [h('small', {}, '—')]),
+      dia.costo > 0 ? h('small', { class: 'uso-tip-det' }, `${S.uso.costo}: ${dia.costoParcial ? '≥' : ''}${formatoUsd(dia.costo)}`) : '',
       b.total ? h('small', { class: 'uso-tip-det' }, `${S.uso.entrada} ${formatoTokens(det[0])} · ${S.uso.salida} ${formatoTokens(det[1])} · ${S.uso.cacheLeida} ${formatoTokens(det[2])} · ${S.uso.cacheCreada} ${formatoTokens(det[3])}`) : '');
     document.body.append(tip); moverTip(e);
   }
@@ -77,12 +78,14 @@ export function crearUso({ consolas, home, alAbrir = () => {} }) {
     const leyenda = h('div', { class: 'uso-leyenda' }, [...g.series.map((k) => [k, k]), ...(g.hayOtras ? [[null, S.uso.otras]] : [])].map(([k, t]) => h('span', {}, h('i', { style: { background: colorDe(g.series, k) } }), t)));
     const topCarpetas = datos.carpetas.map((c) => ({ ruta: c.ruta, n: metrica === 'todo' ? c.total.reduce((a, b) => a + b, 0) : pesoSegmento(c.total, metrica) }));
     const maxC = Math.max(1, ...topCarpetas.map((c) => c.n));
+    const rango = datos.dias.reduce((s, d) => s + (d.costo || 0), 0);   // estimated USD of the shown range
     cuerpo.replaceChildren(
-      h('div', { class: 'uso-mes' }, h('small', {}, S.uso.mes(datos.mes.etiqueta)), h('div', { class: 'uso-mes-n' }, h('b', {}, formatoTokens(mes)), h('span', {}, S.uso.tokens))),
+      h('div', { class: 'uso-mes' }, h('small', {}, S.uso.mes(datos.mes.etiqueta)), h('div', { class: 'uso-mes-n' }, h('b', {}, formatoTokens(mes)), h('span', {}, S.uso.tokens),
+        datos.mes.costo > 0 ? h('span', { class: 'uso-usd', title: S.uso.costoTitulo }, `${datos.mes.costoParcial ? '≥' : ''}${formatoUsd(datos.mes.costo)}`) : '')),
       h('div', { class: 'uso-controles' },
         segmentos([['consolas', S.uso.porConsola], ['modelos', S.uso.porModelo]], modo, (v) => { modo = v; pintar(); }),
         segmentos(METRICAS.map((m) => [m, S.uso.metricas[m]]), metrica, (v) => { metrica = v; pintar(); })),
-      h('div', { class: 'uso-titulo' }, S.uso.ultimos), svg, leyenda,
+      h('div', { class: 'uso-titulo' }, S.uso.ultimos, rango > 0 ? h('span', { class: 'uso-usd', title: S.uso.costoTitulo }, S.uso.costoRango(formatoUsd(rango))) : ''), svg, leyenda,
       h('div', { class: 'uso-titulo' }, S.uso.carpetas),
       h('div', { class: 'uso-carpetas' }, topCarpetas.length ? topCarpetas.map((c) => h('div', { class: 'uso-carpeta', title: corta(c.ruta, home) },
         h('span', { class: 'uso-carpeta-n' }, base(c.ruta) || '/'), h('span', { class: 'uso-carpeta-barra' }, h('i', { style: { width: (100 * c.n / maxC) + '%' } })), h('b', {}, formatoTokens(c.n)))) : h('p', { class: 'mapa-vacio' }, '—')));

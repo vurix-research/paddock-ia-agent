@@ -53,7 +53,7 @@ export function crearTerminal(cont, { letra, acento, alEscribir, alTamano, alPeg
   if (webglLibres > 0) {
     try {
       webgl = new WebglAddon();
-      webgl.onContextLoss(() => { webgl.dispose(); webgl = null; webglLibres++; }); // fall back to DOM rendering
+      webgl.onContextLoss(() => { if (webgl) { try { webgl.dispose(); } catch {} webgl = null; webglLibres++; } }); // fall back to DOM rendering; the slot is released once
       term.loadAddon(webgl); webglLibres--;
     } catch { webgl = null; }
   }
@@ -105,6 +105,6 @@ export function crearTerminal(cont, { letra, acento, alEscribir, alTamano, alPeg
     limpiar: () => term.reset(),
     letra(px) { term.options.fontSize = px; ajustar(); },
     acento(c) { term.options.theme = tema(c); },
-    cerrar() { if (webgl) webglLibres++; term.dispose(); },
+    cerrar() { if (webgl) { try { webgl.dispose(); } catch {} webgl = null; webglLibres++; } term.dispose(); },
   };
 }

@@ -9,7 +9,7 @@ import { planAutoGrupos, cadena, archivosEnComun, clavesAuto, acomodar, SEP } fr
 import { lugarLibre } from './geometria.js';
 
 // puedePodar(): false while the saved board is still being restored (consoles come back one by one, so teams look empty).
-export function crearEquipos({ externas = () => null, nodos = () => null, mundo, tablero, consolas, espacios, alCambiar, alGuardar, puedePodar = () => true }) {
+export function crearEquipos({ externas = () => null, nodos = () => null, mundo, tablero, consolas, espacios, alCambiar, alGuardar, puedePodar = () => true, paraleloDe = () => false, alComparar = () => {} }) {
   const sel = new Set();                 // ids of the selected consoles (always of the active workspace)
   let suave = 0;
   const alCambiarSuave = () => { if (!suave) suave = setTimeout(() => { suave = 0; alCambiar(); }, 0); };   // barra() calls refrescar(): never re-enter it
@@ -128,13 +128,15 @@ export function crearEquipos({ externas = () => null, nodos = () => null, mundo,
   // ---------- frames ----------
   function crearMarco(t) {
     const nombre = h('b', { class: 'eq-nombre' }, t.nombre), contadores = h('span', { class: 'eq-contadores' });
-    const etq = h('div', { class: 'equipo-etq', title: S.equipos.etiquetaTitulo }, h('i', { class: 'eq-punto' }), nombre, contadores);
+    // "Compare": only on the team of a parallel run (same task in N agents); shown by dibujar()
+    const comparar = h('button', { class: 'eq-comparar', hidden: true, title: S.paralelo.compararTitulo, on: { pointerdown: (e) => e.stopPropagation(), click: (e) => { e.stopPropagation(); alComparar(t.id); } } }, S.paralelo.comparar);
+    const etq = h('div', { class: 'equipo-etq', title: S.equipos.etiquetaTitulo }, h('i', { class: 'eq-punto' }), nombre, contadores, comparar);
     const el = h('div', { class: 'equipo', 'data-eq': String(t.id) }, etq);
     mundo.prepend(el);
     etq.addEventListener('pointerdown', (e) => arrastrarEtiqueta(e, t));
     etq.addEventListener('contextmenu', (e) => { e.preventDefault(); abrirMenu(e, t); });
     etq.addEventListener('dblclick', (e) => { e.stopPropagation(); editarNombre(t.id); });
-    const m = { el, etq, nombre, contadores };
+    const m = { el, etq, nombre, contadores, comparar };
     marcos.set(t.id, m); return m;
   }
   // Redraws every frame of the active workspace (cheap: called on every move and state change).
@@ -150,6 +152,7 @@ export function crearEquipos({ externas = () => null, nodos = () => null, mundo,
       m.el.style.setProperty('--eq', COLORES_EQUIPO[t.color % COLORES_EQUIPO.length][0]);
       if (!editando && m.nombre.textContent !== t.nombre) m.nombre.textContent = t.nombre;
       m.el.classList.toggle('auto', !!t.auto);
+      m.comparar.hidden = !paraleloDe(t.id);
       m.etq.title = t.auto ? (String(t.proyecto).includes(SEP) ? S.equipos.autoTituloLazo : S.equipos.autoTitulo)(String(t.proyecto).split(SEP)[0]) : S.equipos.etiquetaTitulo;
       const n = contarEstados(ms.map((c) => c.estado));
       const firma = Object.entries(n).map(([k, v]) => `${k}${v}`).join();

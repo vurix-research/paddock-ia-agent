@@ -9,6 +9,9 @@ const AN = require('../main/abrir-notas');
 const { limpiar, DEFECTO } = require('../main/ajustes');
 
 test('settings: second brain, notes app, command and memory for every agent; bad values go back to the default', () => {
+  assert.strictEqual(DEFECTO.guiaVacia, true);
+  assert.strictEqual(limpiar({ guiaVacia: false }).guiaVacia, false);
+  assert.strictEqual(limpiar({ guiaVacia: 'no' }).guiaVacia, true);
   assert.deepStrictEqual([DEFECTO.fuenteNotas, DEFECTO.notasApp, DEFECTO.notasComando, DEFECTO.memoriaAuto], ['carpeta', 'obsidian', '', false]);
   let a = limpiar({ fuenteNotas: 'notion', notasApp: 'vscode', notasComando: ' logseq {file} ', memoriaAuto: true });
   assert.deepStrictEqual([a.fuenteNotas, a.notasApp, a.notasComando, a.memoriaAuto], ['notion', 'vscode', 'logseq {file}', true]);

@@ -121,7 +121,8 @@ function crearVoz({ dir, safeStorage, leerVoz, fetchFn, tmp = os.tmpdir(), env, 
       if (v.modo === 'off') return { ok: false, error: 'Voice is off. Turn it on in Settings › Voice.' };
       if (v.modo === 'local') {
         const VL = require('./voz-local');
-        if (!local || !local.modelo.instalado()) return { ok: false, error: 'The voice model is not downloaded yet (Settings › Voice).' };
+        // An older install without the `.ok` markers is hashed once here (a second or two) instead of failing.
+        if (!local || !(local.modelo.instalado() || (local.modelo.verificar && await local.modelo.verificar()))) return { ok: false, error: 'The voice model is not downloaded yet (Settings › Voice).' };
         if (!String(mime || '').startsWith('audio/x-pcm-f32')) return { ok: false, error: 'The recording could not be read.' };
         const t = await local.motor.transcribir(VL.leerPcm(bytes), VL.idiomaWhisper(v.idioma, typeof local.locale === 'function' ? local.locale() : local.locale));
         return t ? { ok: true, texto: t } : { ok: false, error: 'Nothing was recognised. Try again, a bit closer to the microphone.' };

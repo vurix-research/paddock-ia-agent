@@ -78,7 +78,7 @@ test('anotarReciente puts the id first, without repeats, capped', () => {
 // A fake ctx: every function records its call.
 function ctxFalso(extra = {}) {
   const llamadas = [];
-  const ctx = new Proxy({ hayPausa: () => false, ...extra }, { get: (o, k) => (k in o ? o[k] : (typeof k === 'string' && k !== 'ordenar' ? (...a) => llamadas.push([k, ...a]) : undefined)), has: (o, k) => k in o });
+  const ctx = new Proxy({ hayPausa: () => false, worktreeEnfocado: () => false, hayParalelo: () => false, ...extra }, { get: (o, k) => (k in o ? o[k] : (typeof k === 'string' && k !== 'ordenar' ? (...a) => llamadas.push([k, ...a]) : undefined)), has: (o, k) => k in o });
   return { ctx, llamadas };
 }
 
@@ -108,6 +108,9 @@ test('registry: actions call the shared functions; conditional and state-depende
   assert.strictEqual(porId(l, 'ordenar'), undefined, 'Sort only when the app has it');
   const con = accionesPaleta(ctxFalso({ ordenar: () => {}, hayPausa: () => true }).ctx);
   assert.ok(porId(con, 'ordenar'));
+  assert.strictEqual(porId(l, 'revisar-worktree'), undefined, 'Review worktree diff only for a focused worktree console');
+  assert.ok(porId(accionesPaleta(ctxFalso({ worktreeEnfocado: () => true }).ctx), 'revisar-worktree'));
+  assert.ok(!porId(accionesPaleta(ctxFalso().ctx), 'comparar-paralelo') && porId(accionesPaleta(ctxFalso({ hayParalelo: () => true }).ctx), 'comparar-paralelo'), 'Compare parallel run only with an active run');
   assert.strictEqual(porId(con, 'pausa').txt, S.pausa.reanudar);
   assert.strictEqual(porId(l, 'pausa').atajo, 'Ctrl Shift P');
   assert.strictEqual(porId(l, 'terminal').atajo, 'T');

@@ -5,7 +5,7 @@ import { S } from './strings.js';
 import { ESTADOS } from './estados.js';
 import { icono, fichaAgente } from './iconos.js';
 
-export function crearMenuCab({ consolas, agentes, alTraspasar, alLoop, alConectar, alDiagrama = () => {}, alDiagramaAgente = () => {}, loopDe = () => null }) {
+export function crearMenuCab({ consolas, agentes, alTraspasar, alLoop, alFila = () => {}, filaDe = () => 0, alConectar, alDiagrama = () => {}, alDiagramaAgente = () => {}, alDiff = () => {}, loopDe = () => null }) {
   let el = null;
 
   function cerrar() {
@@ -28,8 +28,10 @@ export function crearMenuCab({ consolas, agentes, alTraspasar, alLoop, alConecta
     return [
       item(S.menuCab.traspasar, 'traspaso', () => destinos(c)),
       item(l ? S.menuCab.loopEditar(l.vueltas, l.tope) : S.menuCab.loop, 'bucle', () => { cerrar(); alLoop(c); }),
+      item(S.filas.menu, 'lista', () => { cerrar(); alFila(c); }, S.filas.menuSub(filaDe(c))),
       item(S.menuCab.diagrama, 'diagrama', () => { cerrar(); alDiagrama(c); }),
       item(S.menuCab.diagramaAgente, 'diagrama', () => { cerrar(); alDiagramaAgente(c); }),
+      c.git && c.git.worktree ? item(S.diff.revisar, 'rama', () => { cerrar(); alDiff(c); }) : '',
       c.orq ? item(S.menuCab.conectar, 'conectar', () => { cerrar(); alConectar(c); }) : '',
     ];
   }

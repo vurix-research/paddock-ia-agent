@@ -61,6 +61,28 @@ export function crearConsolas({ mundo, cables, tablero, ajustes, agentes, home, 
     if (nuevo !== c.estado || (nuevo === 'necesita' && e.mensaje && e.mensaje !== c.mensaje)) ponerEstado(c, nuevo, nuevo === 'necesita' ? e.mensaje : '');
   });
 
+  // ---------- stuck agent alert ----------
+  // Every few seconds the working Claude consoles go to the main process, which tails their transcripts and answers who has not moved.
+  function pintarAtasco(c, si) {
+    c.atascada = si; c.atascoEl.hidden = !si; c.el.classList.toggle('atascada', si);
+    const m = ajustes().atasco ?? 10;
+    if (si) c.atascoEl.title = S.atasco.titulo(m);
+  }
+  async function revisarAtasco() {
+    const cand = lista.filter((c) => c.agente.estado === 'hooks-claude' && c.estado === 'trabajando' && c.sessionId && vivo(c) && !c.congelada);
+    if (!cand.length && !lista.some((c) => c.atascada)) return;
+    let ids = [];
+    try { ids = cand.length ? await window.paddock.atasco.revisar(JSON.stringify(cand.map((c) => ({ id: c.id, sessionId: c.sessionId, cwd: c.cwd })))) : []; } catch { return; }
+    if (!Array.isArray(ids)) return;
+    for (const c of lista) {
+      const si = ids.includes(c.id) && c.estado === 'trabajando';
+      if (si === !!c.atascada) continue;
+      pintarAtasco(c, si);
+      if (si) avisar(c.nombre, S.atasco.aviso(ajustes().atasco ?? 10));   // once per episode: it only fires when the badge turns on
+    }
+  }
+  setInterval(() => { revisarAtasco().catch(() => {}); }, 5000);
+
   // ---------- cables ----------
   function dibujarCable(c) {
     if (!c.cable) { c.cable = document.createElementNS(NS, 'path'); cables.append(c.cable); }
@@ -94,6 +116,7 @@ export function crearConsolas({ mundo, cables, tablero, ajustes, agentes, home, 
     c.estado = e; c.mensaje = e === 'necesita' ? mensaje : ''; c.el.dataset.estado = e;
     c.chip.lastChild.textContent = e === 'error' && c.limite ? S.plan.limiteChip(c.limite.hora) : e === 'error' && c.codigo ? `${ESTADOS.error} · ${c.codigo}` : ESTADOS[e];
     c.chip.title = c.mensaje || (e === 'error' && c.limite ? S.plan.limiteAviso(c.limite.hora) : ESTADOS[e]);
+    if (e !== 'trabajando' && c.atascada) pintarAtasco(c, false);
     dibujarCable(c);
     if (e === 'necesita' && antes !== 'necesita' && !document.hasFocus()) avisar(c.nombre, c.mensaje || S.consola.necesitaAviso);
     if (c.cola.cantidad && c.cola.puedeSalir(e)) entregarCola(c);
@@ -302,7 +325,7 @@ export function crearConsolas({ mundo, cables, tablero, ajustes, agentes, home, 
       const r = await window.paddock.pty.crear(c.agente.id, c.cwd, cols, rows, c.id, retomar ? (c.sessionId || true) : false, orq, c.perfil || '', c.memoria, preparar);
       if (porId.get(c.id) !== c) { window.paddock.pty.cerrar(r.id); return; }   // closed while the process was starting: do not leave it running unseen
       if (r.primeraVez) alAviso(S.perfiles.primerUso(nombrePerfil(c), c.agente.nombre));
-      c.pty = r.id; c.pid = r.pid || null; c.cwd = r.cwd; porPty.set(r.id, c); c.briefing = r.briefing || '';
+      c.pty = r.id; c.pid = r.pid || null; c.cwd = r.cwd; porPty.set(r.id, c); c.briefing = r.briefing || c.briefingInicial || ''; c.briefingInicial = '';
       c.sub.textContent = `${c.agente.nombre} · ${base(c.cwd) || '/'}`; c.sub.title = corta(c.cwd, home);
       window.paddock.pty.tamano(r.id, c.t.term.cols, c.t.term.rows);
     } catch (err) {
@@ -438,7 +461,7 @@ export function crearConsolas({ mundo, cables, tablero, ajustes, agentes, home, 
     const id = op.id || siguienteId;
     siguienteId = Math.max(siguienteId, id + 1);
     const c = { id, agente, cwd, proyecto, caja, nombre: nombreLibre([...lista.map((x) => x.nombre), ...reservados()], op.nombre), pty: null, espacio, equipo: op.equipo || null, rol: String(op.rol || '').slice(0, 16), desde: Date.now(), ultimoMensaje: '', estado: 'listo', codigo: 0,
-      sessionId: op.sessionId || null, preparar: op.preparar === true, perfil: op.perfil || '', memoria: typeof op.memoria === 'boolean' ? op.memoria : null, git: null, uso: null, limite: null, limTail: '', orq: op.orq === true, conectadas: new Set(op.conectadas || []), briefing: '', creadoEn: Date.now(), ultimoDato: 0, cola: crearCola(), mensaje: '', ultimaSalida: null, reloj: null, antes: null, cartel: null, pendiente: false };
+      sessionId: op.sessionId || null, preparar: op.preparar === true, perfil: op.perfil || '', memoria: typeof op.memoria === 'boolean' ? op.memoria : null, git: null, uso: null, limite: null, limTail: '', orq: op.orq === true, conectadas: new Set(op.conectadas || []), briefing: '', briefingInicial: typeof op.briefing === 'string' ? op.briefing : '', creadoEn: Date.now(), ultimoDato: 0, cola: crearCola(), mensaje: '', ultimaSalida: null, reloj: null, antes: null, cartel: null, pendiente: false };
     porId.set(id, c);
     if (window.paddock.coord) window.paddock.coord.proyectoDe(cwd).then((r) => { if (r) c.proyecto = r; }).catch(() => {});
     c.colaEl = h('span', { class: 'cola-ord', hidden: true, 'aria-live': 'polite' });
@@ -450,6 +473,7 @@ export function crearConsolas({ mundo, cables, tablero, ajustes, agentes, home, 
     c.gitEl = h('button', { class: 'git-chip', hidden: true, 'aria-label': S.git.panel, on: { click: (e) => { e.stopPropagation(); alGit(c, e.currentTarget); } } });
     c.repoEl = h('span', { class: 'repo-chip', hidden: true });   // "2 in repo": another Claude session works in the same git repo (see app.js)
     c.ctxEl = h('i', { class: 'ctx-barra', hidden: true });
+    c.atascoEl = h('span', { class: 'insignia-atasco', hidden: true, role: 'status' }, S.atasco.insignia);   // working but no transcript growth for a while
     c.insignias = h('span', { class: 'insignias' });   // loop / handoff badges (filled by their modules)
     c.orqEl = c.orq ? h('span', { class: 'insignia-orq', title: S.orq.insigniaTitulo }, icono('conectar', 11), S.orq.insignia) : '';
     c.franja = c.orq ? h('div', { class: 'orq-franja' }) : '';
@@ -457,7 +481,7 @@ export function crearConsolas({ mundo, cables, tablero, ajustes, agentes, home, 
     const botonT4 = (ic, titulo, fn) => h('button', { class: 'b-cab2', title: titulo, 'aria-label': titulo, on: { click: (e) => { e.stopPropagation(); fn(e.currentTarget); } } }, icono(ic, 14));
     // Connect and ⋯ menu buttons live in their own group so the original four keep their positions in .botones
     c.numEl = h('span', { class: 'num-cab', hidden: true });
-    c.cab = h('header', { class: 'cab' }, fichaAgente(agente, 18), c.numEl, c.nombreEl, c.orqEl, c.rolEl, c.perfilEl, c.sub, h('span', { class: 'hueco' }), c.colaEl, c.insignias, c.repoEl, c.gitEl, c.chip,
+    c.cab = h('header', { class: 'cab' }, fichaAgente(agente, 18), c.numEl, c.nombreEl, c.orqEl, c.rolEl, c.perfilEl, c.sub, h('span', { class: 'hueco' }), c.colaEl, c.insignias, c.atascoEl, c.repoEl, c.gitEl, c.chip,
       h('span', { class: 'botones botones-t4' }, c.orq ? botonT4('conectar', S.orq.conectarTitulo, () => alConectar(c)) : '', botonT4('menu', S.menuCab.boton, (el) => alMenu(c, el))),
       h('span', { class: 'botones' }, boton('etiqueta', S.consola.rol, () => editarRol(c)), boton('reiniciar', S.consola.reiniciar, () => reiniciar(c)), boton('duplicar', S.consola.duplicar, () => duplicar(c)), boton('cerrar', S.consola.cerrar, () => cerrar(c))));
     c.cab.append(c.ctxEl);
@@ -497,7 +521,8 @@ export function crearConsolas({ mundo, cables, tablero, ajustes, agentes, home, 
     }, () => { if (c.antes) salirGrande(c); alGuardar(); });
     c.ro = new ResizeObserver(() => c.t.ajustar()); c.ro.observe(c.xt);
     if (visible(c)) enfocar(c);
-    if (op.retomable) ponerCartel(c); else arrancar(c);
+    if (op.retomarYa) arrancar(c, true);   // from the palette's conversation search: resume right away, no notice
+    else if (op.retomable) ponerCartel(c); else arrancar(c);
     numerar();
     alCambiar(); alGuardar(); alCreada(c);
     return c;

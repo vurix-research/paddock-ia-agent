@@ -28,11 +28,15 @@ import { crearHilos } from './hilos.js';
 import { analizar as analizarRepos } from './repos-core.js';
 import { crearReenvio } from './reenvio.js';
 import { crearLoops } from './loops.js';
+import { crearFilasUi } from './filas.js';
 import { crearFreno, accionFreno, congelables, congeladas } from './pausa-core.js';
 import { crearApi } from './paddock-api.js';
 import { crearPlan } from './plan.js';
+import { crearPresupuesto } from './presupuesto.js';
 import { crearUso } from './uso.js';
 import { crearGit } from './git.js';
+import { crearDiff } from './diff.js';
+import { crearParalelo } from './paralelo.js';
 import { crearNodos } from './nodos.js';
 import { crearOfertas } from './vista.js';
 import { urlsLocales } from './vista-core.js';
@@ -100,8 +104,8 @@ const guardado = await window.paddock.tablero.leer(); // tablero.json (workspace
 const espacios = crearEspacios(guardado);
 let relojGuardar = 0, restaurado = false; // the board is only saved after the previous one has been restored
 let obsidian = null, equipos = null, pestanas = null, mapa = null, presets = null;
-let orq = null, loops = null, freno = null, reenvio = null, menuCab = null, traspaso = null, api = null;
-let plan = null, usoPanel = null, gitUi = null;
+let filas = null, orq = null, loops = null, freno = null, reenvio = null, menuCab = null, traspaso = null, api = null;
+let plan = null, usoPanel = null, gitUi = null, diffUi = null, paralelo = null;
 let nodos = null, diagramas = null, memoria = null, notaBoveda = null, destino = null, ofertasVista = null;
 let aplicarInterfaz = null, guia = null;   // Customize's aplicar, once it exists (the top bar is drawn before it)
 let externasUi = null; // Outside Claude sessions (cards on the board)
@@ -144,7 +148,7 @@ const consolas = crearConsolas({
   alSeleccion: (c, t) => { if (reenvio) reenvio.cambio(c, t); },
   alMenu: (c, el) => { if (menuCab) menuCab.abrir(c, el); },
   alConectar: (c) => { if (orq) orq.entrar(c); },
-  alCerrada: (c) => { if (ofertasVista) ofertasVista.olvidar(c); if (orq) orq.alCerrada(c); if (loops) loops.motor.consolaCerrada(c.id); if (reenvio && reenvio.actual && reenvio.actual.c === c) reenvio.ocultar(); },
+  alCerrada: (c) => { if (ofertasVista) ofertasVista.olvidar(c); if (orq) orq.alCerrada(c); if (loops) loops.motor.consolaCerrada(c.id); if (filas) filas.olvidar({ tipo: 'consola', id: c.id }); if (reenvio && reenvio.actual && reenvio.actual.c === c) reenvio.ocultar(); },
   // Pasting several lines: confirm with a preview (unless the user chose "don't ask again").
   alPegar: async (texto, lineas) => {
     if (!estado.ajustes.avisarPegado) return true;
@@ -153,21 +157,28 @@ const consolas = crearConsolas({
     return r.ok;
   },
 });
-equipos = crearEquipos({ externas: () => externasUi, nodos: () => nodos, mundo: $('#mundo'), tablero, consolas, espacios, alCambiar: () => barra(), alGuardar: () => guardarLuego(), puedePodar: () => restaurado });
+equipos = crearEquipos({ externas: () => externasUi, nodos: () => nodos, mundo: $('#mundo'), tablero, consolas, espacios, alCambiar: () => barra(), alGuardar: () => guardarLuego(), puedePodar: () => restaurado, paraleloDe: (id) => !!(paralelo && paralelo.deEquipo(id)), alComparar: (id) => paralelo && paralelo.comparar(paralelo.deEquipo(id)) });
 const barraOrden = crearBarra({ consolas, equipos: () => equipos.lista(), externas: () => (externasUi ? externasUi.vivas() : []) });
 const ayuda = crearAyuda({ alTour: () => recorrido.abrir(), atajos: () => estado.ajustes.atajos || {},
   guardar: async (atajos) => { estado.ajustes = await window.paddock.ajustes.guardar({ atajos }); fijarAtajos(estado.ajustes.atajos); return estado.ajustes.atajos; } });
 
 // ---------- save the board (tablero.json) ----------
-function guardarAhora() {
+let guardadoFallido = false;   // after a failed save, nothing retries until the board changes again (guardarLuego)
+function guardarAhora(sincrono = false) {
   if (!restaurado) return;
   clearTimeout(relojGuardar);
   const fe = externasUi && externasUi.enFoco, v = fe ? fe.vistaAntes : consolas.vistaReal();
   espacios.actual().vista = { x: v.x, y: v.y, z: v.z }; // the active workspace's live view (before focus mode, if it is on)
-  window.paddock.tablero.guardar({ version: 2, ...espacios.serializar(), consolas: consolas.serializar(), loops: loops ? loops.motor.serializar() : [], nodos: nodos ? nodos.serializar() : [], siguienteNodo: nodos ? nodos.siguienteId() : 1, siguienteId: consolas.siguienteId(), externas: externasUi ? externasUi.serializar() : (guardado.externas || []).filter((g) => !esIdTarjetaApp(g.id)) });
+  const datos = { version: 2, ...espacios.serializar(), consolas: consolas.serializar(), loops: loops ? loops.motor.serializar() : [], filas: filas ? filas.serializar() : [], paralelos: paralelo ? paralelo.serializar() : [], nodos: nodos ? nodos.serializar() : [], siguienteNodo: nodos ? nodos.siguienteId() : 1, siguienteId: consolas.siguienteId(), externas: externasUi ? externasUi.serializar() : (guardado.externas || []).filter((g) => !esIdTarjetaApp(g.id)) };
+  const resultado = (r) => { if (r && r.ok === false) { if (!guardadoFallido) avisoT4(S.tablero.noGuardado, 'error', 8000); guardadoFallido = true; } else guardadoFallido = false; };
+  if (sincrono === true) { try { resultado(window.paddock.tablero.guardarSync(datos)); } catch {} return; }
+  window.paddock.tablero.guardar(datos).then(resultado, () => {});
 }
 function guardarLuego() { if (!restaurado) return; clearTimeout(relojGuardar); relojGuardar = setTimeout(guardarAhora, 400); }
-addEventListener('beforeunload', guardarAhora);
+addEventListener('beforeunload', () => guardarAhora(true));   // synchronous: an async send can be lost when the window closes
+window.paddock.tablero.alPedirGuardado(() => { guardarAhora(true); window.paddock.tablero.guardadoFinal(); });   // main asks for a last save before quitting
+if (guardado.perdidas) setTimeout(() => avisoT4(S.tablero.consolasPerdidas(guardado.perdidas), 'error', 10000), 1500);
+if (guardado.falloCarga) setTimeout(() => avisoT4(S.tablero.noLeido, 'error', 12000), 1500);
 const selector = crearSelector({
   agentes: () => estado.agentes, ajustes: () => estado.ajustes, home, defecto: () => espacios.actual().cwd, perfiles: () => estado.perfiles || [],
   // "+ Add agent…" opens Settings › Agents with the new-agent form; "not installed" rows re-check the PATH while their install tip is open.
@@ -307,10 +318,12 @@ function pintarGuia() {
   if (!guia) return;
   const trabajo = consolas.delActivo().length + (externasUi ? externasUi.delActivo().filter((c) => c.tipo !== 'app').length : 0)
     + (nodos ? nodos.lista().filter((n) => n.tipo === 'vista' && n.espacio === espacios.activo).length : 0);
-  guia.poner(restaurado && !trabajo);
+  guia.poner(restaurado && !trabajo && estado.ajustes.guiaVacia !== false);
 }
 // ---------- orchestrators, `paddock` commands, handoff, forward, loops ----------
 const avisoT4 = (texto, tipo = '', ms, accion) => barraOrden.mostrarAviso(texto, tipo, ms, accion);
+// The launcher fell back to --no-sandbox (see build/despues-empaquetar.js): say so once.
+if (info.sinSandbox) { let visto = false; try { visto = localStorage.getItem('paddock-sin-sandbox') === '1'; localStorage.setItem('paddock-sin-sandbox', '1'); } catch {} if (!visto) avisoT4(S.dialogo.sinSandbox, 'mal', 30000); }
 // ---------- Outside sessions, shared "needs you" cycle, default new console ----------
 externasUi = crearExternasTarjetas({
   mundo: $('#mundo'), cables: $('#cables'), tablero, home, ajustes: () => estado.ajustes, agentes: () => estado.agentes, guardadas: (guardado.externas || []).filter((g) => !esIdTarjetaApp(g.id) || g.equipo),
@@ -319,6 +332,7 @@ externasUi = crearExternasTarjetas({
   ocupadas: (esp) => [...consolas.delEspacio(esp).map((c) => c.caja), ...externasUi.tarjetas().filter((c) => c.espacio === esp).map((c) => c.caja)],
   alCambiar: () => { barra(); asegurarFoco(); encuadreDeArranque(); }, alGuardar: () => guardarLuego(), alFoco: () => { consolas.enfocar(null); }, avisar: avisoT4, notificar: (t, x, id) => window.paddock.avisar(t, x, id), alNueva: (c) => avisarNueva({ tipo: 'externa', c }),
   dictar: (d) => voz.dictarEn(d), pararDictado: () => voz.parar(),
+  alQuitada: (c) => { if (filas && !c.tipo) filas.olvidar({ tipo: 'externa', id: c.id }); }, alFila: (c) => filas.dialogo({ tipo: 'externa', id: c.id }),
 });
 // Right-click on an app block of the board: back to the dock (or its settings).
 $('#mundo').addEventListener('contextmenu', (e) => {
@@ -469,6 +483,7 @@ loops = crearLoops({ consolas, avisar: avisoT4, notificar: (t, x) => window.padd
 // ---------- Pause all / Resume all (top bar, Ctrl+Shift+P): the emergency brake ----------
 // Freezes every Paddock console (SIGSTOP to its process groups, in main) and pauses running laps; Resume all undoes exactly that.
 // Agents in outside terminals are never signalled. Not on Windows (no POSIX signals): the control stays, disabled, with the reason.
+filas = crearFilasUi({ consolas, externas: () => externasUi, loopDe: (c) => loops.loopDe(c), avisar: avisoT4, notificar: (t, x) => window.paddock.avisar(t, x), alCambiar: () => { guardarLuego(); } });
 freno = crearFreno(loops.motor);
 const sinFreno = info.plataforma === 'win32';
 let frenando = false;
@@ -520,7 +535,7 @@ if (window.paddock.coord) {
   const nuevos = (l) => { reposActivos = Array.isArray(l) ? l : []; pintarRepos(); };
   window.paddock.coord.alCambiar(nuevos);
   window.paddock.coord.leer().then(nuevos).catch(() => {});
-  setInterval(pintarRepos, 2000);   // consoles opened or closed since the last event
+  setInterval(() => { if (!document.hidden) pintarRepos(); }, 2000);   // consoles opened or closed since the last event
 }
 traspaso = crearTraspaso({ consolas, avisar: avisoT4, relay });
 reenvio = crearReenvio({ consolas, equipos: () => equipos.lista(), avisar: avisoT4, relay });
@@ -528,8 +543,8 @@ let ultimoTraspaso = null; // outcome of the last handoff (read by the automatic
 const lanzarTraspaso = (o, spec) => { ultimoTraspaso = null; return traspaso.iniciar(o, spec).then((r) => { ultimoTraspaso = r || { ok: false, motivo: 'ignorado' }; return r; }); };
 menuCab = crearMenuCab({
   consolas, agentes: () => estado.agentes, loopDe: (c) => loops.loopDe(c),
-  alTraspasar: (o, spec) => lanzarTraspaso(o, spec), alLoop: (c) => loops.dialogo(c), alConectar: (c) => orq.entrar(c),
-  alDiagrama: (c) => diagramas.repo(c), alDiagramaAgente: (c) => diagramas.agente(c),
+  alTraspasar: (o, spec) => lanzarTraspaso(o, spec), alLoop: (c) => loops.dialogo(c), alFila: (c) => filas.dialogo({ tipo: 'consola', id: c.id }), filaDe: (c) => filas.cantidad({ tipo: 'consola', id: c.id }), alConectar: (c) => orq.entrar(c),
+  alDiagrama: (c) => diagramas.repo(c), alDiagramaAgente: (c) => diagramas.agente(c), alDiff: (c) => diffUi.abrir(c),
 });
 // What a `paddock` command may do (permissions: only consoles connected to the caller). The main process brings the requests.
 api = crearApi({
@@ -585,9 +600,15 @@ prioridad = crearPrioridad({
 });
 function ordenarTablero() { return prioridad.ordenar(); }
 // ---------- plan meter, usage panel, git panel ----------
-plan = crearPlan({ contenedor: $('#plan'), consolas, perfiles: () => estado.perfiles || [], avisar: (t, tipo) => avisoT4(t, tipo, 5000), notificar: (t, x) => window.paddock.avisar(t, x) });
+// Budget alerts (Settings › Notifications): the toast offers "Pause all", but never resumes by mistake.
+const pausarDesdeAviso = () => { if (accionFreno({ consolasPausadas: consolas.pausadas().length, lapsRetenidos: freno.lapsRetenidos() }) === 'pausar') alternarPausa(); };
+plan = crearPlan({ contenedor: $('#plan'), consolas, perfiles: () => estado.perfiles || [], avisar: (t, tipo, ms, accion) => avisoT4(t, tipo, ms || 5000, accion), notificar: (t, x) => window.paddock.avisar(t, x),
+  ajustes: () => estado.ajustes, alPausar: pausarDesdeAviso });
+crearPresupuesto({ ajustes: () => estado.ajustes, avisar: avisoT4, notificar: (t, x) => window.paddock.avisar(t, x), alPausar: pausarDesdeAviso });
 window.paddock.plan.alUso(({ consola, uso }) => { const c = consolas.porId(consola); if (!c) return; consolas.ponerUso(c, uso); plan.alUso(c, uso); });
-gitUi = crearGit({ consolas, home, avisar: (t, tipo) => avisoT4(t, tipo), intervalo: new URLSearchParams(location.search).get('prueba') === '1' ? 1500 : 30000 }); // 30 s (1.5 s in the automatic test)
+gitUi = crearGit({ consolas, home, avisar: (t, tipo) => avisoT4(t, tipo), alDiff: (c) => diffUi.abrir(c), intervalo: new URLSearchParams(location.search).get('prueba') === '1' ? 1500 : 30000 }); // 30 s (1.5 s in the automatic test)
+diffUi = crearDiff({ consolas, externas: externasUi, avisar: (t, tipo) => avisoT4(t, tipo), confirmar });
+paralelo = crearParalelo({ consolas, equipos, agentes: () => estado.agentes, recientes: () => estado.ajustes.recientes || [], defecto: () => espacios.actual().cwd, home, nuevoWorktree, diff: diffUi, avisar: (t, tipo, ms) => avisoT4(t, tipo, ms), alCambiar: () => guardarLuego() });
 usoPanel = crearUso({ consolas, home, alAbrir: () => { mapa.cerrar(); panel.cerrar(); memoria.cerrar(); } });
 // Right rail › Performance: CPU and memory of every terminal (inside and outside) and app block, measured from /proc while open.
 const rendimiento = crearRendimiento({
@@ -628,9 +649,10 @@ ofertasVista = crearOfertas({ abrir: (c, url, o = {}) => vistaEnEquipo(c, url, !
 // drag or resize, and never the card in focus / full screen. The card that changed last stays; the other one glides to a free spot.
 {
   let antes = new Map();
-  const deslizar = (el) => { if (!el) return; el.style.transition = 'transform 240ms cubic-bezier(.2,.8,.2,1)'; setTimeout(() => { el.style.transition = ''; }, 260); };
+  const relojesDeslizar = new WeakMap();   // one timer per element: a second move cancels the pending clear of the first
+  const deslizar = (el) => { if (!el) return; el.style.transition = 'transform 240ms cubic-bezier(.2,.8,.2,1)'; clearTimeout(relojesDeslizar.get(el)); relojesDeslizar.set(el, setTimeout(() => { el.style.transition = ''; relojesDeslizar.delete(el); }, 260)); };
   setInterval(() => {
-    if (!externasUi || !nodos || !restaurado || document.body.classList.contains('arrastrando')) return;
+    if (document.hidden || !externasUi || !nodos || !restaurado || document.body.classList.contains('arrastrando')) return;
     const cs = consolas.delActivo().filter((c) => !c.antes), xs = externasUi.delActivo().filter((c) => !c.antes);
     if (consolas.delActivo().length + externasUi.delActivo().length !== cs.length + xs.length) return;   // something in focus: leave the board alone
     const items = [...cs.map((c) => ({ key: 'c:' + c.id, caja: c.caja, c })), ...xs.map((c) => ({ key: 'x:' + c.id, caja: c.caja, c }))];
@@ -771,7 +793,19 @@ if (info.plataforma !== 'darwin') {
 } else $('#controles').remove();
 
 // ---------- command palette (Ctrl K on the board, Ctrl Shift E anywhere): every action, console, space, note and catalog agent ----------
+// Search past conversations (palette "?" mode): Enter resumes the conversation in a new console of its folder (the same `claude --resume <id>` as the board restore).
+function retomarSesion(r) {
+  const ag = estado.agentes.find((a) => a.id === 'claude' && a.instalado && a.resume && a.resume.length) || null;
+  if (!ag) { avisoT4(S.paleta.sesionSinClaude, 'mal', 4000); return; }
+  if (!r.carpetaOk) { avisoT4(S.paleta.sesionSinCarpeta, 'mal', 4000); return; }
+  const c = consolas.crear(ag, r.cwd, null, { sessionId: r.id, retomarYa: true, perfil: r.perfil || '' });
+  if (c) consolas.saltarA(c);
+}
+const buscarSesiones = async (q) => (await window.paddock.sesiones.buscar(q)).map((r) => ({ id: 'sesion:' + r.id, grupo: 'sesiones', ic: 'reiniciar',
+  txt: (r.cwd || '').split('/').filter(Boolean).pop() || r.carpeta, claves: r.cwd || '',
+  sub: `${new Date(r.fecha).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} · ${S.paleta.sesionRol(r.rol)}: ${r.frag}`, fn: () => retomarSesion(r) }));
 const ctxPaleta = {
+  buscarSesiones: () => paleta.abrir('? '),
   abrirTerminal, abrirAgente, nuevaPorDefecto, nuevaShell, abrirGrupo: () => $('#b-grupo').click(), ordenar: () => ordenarTablero(),
   nodo: (t) => nodos.nuevo(t), dibujar: () => nodos.usar('lapiz'), imagen: () => pedirImagen(), vista: () => nodos.vista(''), musica: () => nodos.musica(), widget: (w) => nodos.widget(w),
   app: () => menuApps(innerWidth / 2 - 140, innerHeight / 3), hayPausa: () => document.body.classList.contains('hay-pausa'), alternarPausa, saltarSiguiente,
@@ -779,8 +813,14 @@ const ctxPaleta = {
   mapa: () => { if (!mapa.abierto) alternarMapa(); }, memoria: () => { rendimiento.cerrar(); memoria.abrir(); }, uso: () => { rendimiento.cerrar(); usoPanel.abrir(); }, sistema: () => rendimiento.abrir(),
   personalizar: () => interfaz.abrir(), ajustes: (tab) => { if (!tab) { if (!panel.abierto) alternarAjustes(); return; } mapa.cerrar(); usoPanel.cerrar(); memoria.cerrar(); rendimiento.cerrar(); panel.abrirEn(tab); },
   ayuda: (p) => ayuda.abrir(p), recorrido: () => recorrido.abrir(),
+  // Queue a prompt for the focused agent (a console, or an outside card that takes orders)
+  filaEnfocada: () => { const it = itemActual(); if (!it) { avisoT4(S.filas.sinAgente, 'mal'); return; } filas.dialogo({ tipo: it.tipo, id: it.c.id }); },
+  paralelo: () => paralelo.abrirDialogo(), compararParalelo: () => paralelo.abrirComparar(), hayParalelo: () => !!(paralelo && paralelo.hay()),
+  worktreeEnfocado: () => !!(consolas.enfocada && consolas.visible(consolas.enfocada) && consolas.enfocada.git && consolas.enfocada.git.worktree),
+  revisarWorktree: () => { const f = consolas.enfocada; if (f && f.git && f.git.worktree) diffUi.abrir(f); },
 };
 const paleta = crearPaleta({
+  buscar: buscarSesiones,
   items: () => [
     ...accionesPaleta(ctxPaleta),
     ...consolas.ordenadas().map((c) => ({ id: 'consola:' + c.id, grupo: 'consolas', txt: c.nombre, estado: c.estado, claves: `${(c.agente && c.agente.nombre) || ''} ${c.cwd || ''}`,
@@ -960,6 +1000,8 @@ addEventListener('keydown', (e) => {
     try { consolas.crear(ag, g.cwd, null, { id: g.id, caja: g.caja, nombre: g.nombre, sessionId: g.sessionId, retomable, espacio: g.espacio, equipo: g.equipo, rol: g.rol, orq: g.orq, conectadas: g.conectadas, perfil: g.perfil }); }
     catch (err) { console.error('restore console', g.id, err); }
   }
+  try { if (t.filas && t.filas.length) { const n = filas.restaurar(t.filas); if (n) setTimeout(() => avisoT4(S.filas.restauradas(n)), 900); } } catch (err) { console.error('restore queues', err); }
+  try { if (t.paralelos && t.paralelos.length) paralelo.restaurar(t.paralelos); } catch (err) { console.error('restore parallel runs', err); }
   try { if (t.loops && t.loops.length) { loops.motor.restaurar(t.loops); setTimeout(() => avisoT4(S.loops.avisoPausadoRestaurar(t.loops.length)), 600); } } catch (err) { console.error('restore loops', err); }
   const v = espacios.actual().vista;
   if (v) { Object.assign(tablero.vista, v); tablero.aplicar(); }

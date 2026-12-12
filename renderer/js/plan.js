@@ -3,10 +3,12 @@
 import { h } from './dom.js';
 import { S } from './strings.js';
 import { horaCorta, nivelPlan, guardarUso, vigente, cruzo90 } from './plan-core.js';
+import { cruzoPlan } from './presupuesto-core.js';
 
-export function crearPlan({ contenedor, consolas, perfiles, avisar, notificar }) {
+export function crearPlan({ contenedor, consolas, perfiles, avisar, notificar, ajustes = () => ({}), alPausar = null }) {
   const tabla = new Map();      // profile key ('' = default) → { cinco, semana, ms }
   const avisados = new Map();   // profile key → 5-hour window already warned about
+  const presupuesto = new Map(); // same, for the budget alert (Settings › Notifications)
   let pop = null, reloj = 0;
 
   const nombrePerfil = (k) => (k ? ((perfiles().find((p) => p.id === k) || {}).nombre || k) : S.plan.perfilDefecto);
@@ -54,9 +56,14 @@ export function crearPlan({ contenedor, consolas, perfiles, avisar, notificar })
   function alUso(c, uso) {
     const k = c ? (c.perfil || '') : '';
     const e = guardarUso(tabla, k, uso);
-    if (cruzo90(avisados, k, e.cinco)) {
+    const umbral = Number(ajustes().avisoPlan) || 0;
+    if (cruzo90(avisados, k, e.cinco) && umbral !== 90) {   // at 90 the budget alert below says it (with Pause all)
       const t = S.plan.aviso90(nombrePerfil(k), e.cinco.pct);
       avisar(t, 'mal'); notificar(S.plan.notif90, t);
+    }
+    if (cruzoPlan(presupuesto, k, e.cinco, umbral)) {
+      const t = S.presupuesto.plan(nombrePerfil(k), e.cinco.pct, umbral);
+      avisar(t, 'mal', 15000, alPausar ? { texto: S.presupuesto.pausar, fn: alPausar } : null); notificar(S.presupuesto.titulo, t);
     }
     pintar();
   }

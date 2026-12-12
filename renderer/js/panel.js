@@ -390,9 +390,16 @@ export function crearPanel({ estado, home, alGuardarAjustes, alGuardarAgentes, a
 
     const paginas = {
       general: () => [carpetaDefecto,
+        seccion(S.ajustes.secInicio,
+          fila(S.ajustes.guiaVacia, S.ajustes.guiaVaciaAyuda, interruptor(a.guiaVacia !== false, (v) => guardar({ guiaVacia: v }), S.ajustes.guiaVacia))),
         seccion(S.ajustes.secAvisos,
           fila(S.ajustes.notif, S.ajustes.notifAyuda, interruptor(a.notificaciones, (v) => guardar({ notificaciones: v }), S.ajustes.notif)),
-          fila(S.ajustes.pegado, S.ajustes.pegadoAyuda, interruptor(a.avisarPegado, (v) => guardar({ avisarPegado: v }), S.ajustes.pegado))),
+          fila(S.atasco.ajuste, S.atasco.ajusteAyuda, h('div', { class: 'segmentado', role: 'group', 'aria-label': S.atasco.ajuste },
+            [0, 5, 10, 20].map((m) => h('button', { class: (a.atasco ?? 10) === m ? 'on' : '', 'aria-pressed': String((a.atasco ?? 10) === m), on: { click: () => guardar({ atasco: m }) } }, m ? S.atasco.minutos(m) : S.atasco.apagado)))),
+          fila(S.ajustes.pegado, S.ajustes.pegadoAyuda, interruptor(a.avisarPegado, (v) => guardar({ avisarPegado: v }), S.ajustes.pegado)),
+          fila(S.ajustes.avisoPlan, S.ajustes.avisoPlanAyuda, h('select', { class: 'aj-campo', 'aria-label': S.ajustes.avisoPlan, 'data-ajuste': 'avisoPlan', on: { change: (e) => guardar({ avisoPlan: Number(e.target.value) }) } },
+            [0, 50, 75, 90].map((n) => h('option', { value: String(n), selected: (a.avisoPlan || 0) === n }, n ? S.ajustes.avisoPlanPct(n) : S.ajustes.avisoPlanNo)))),
+          fila(S.ajustes.avisoUsd, S.ajustes.avisoUsdAyuda, campoTexto(a.avisoUsd ? String(a.avisoUsd) : '', (v) => guardar({ avisoUsd: Number(String(v).replace(/[^0-9.]/g, '')) || 0 }), '0', 8))),
         h('section', {}, plegable),
         h('small', { class: 'ayuda aj-independiente' }, S.terceros.independiente)],
       agentes: () => [
