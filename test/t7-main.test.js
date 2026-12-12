@@ -227,8 +227,7 @@ test('.gitignore, LICENSE and package.json are ready for packaging', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(RAIZ, 'package.json'), 'utf8'));
   assert.strictEqual(pkg.license, 'MIT');
   assert.deepStrictEqual(pkg.build.linux.target.map((t) => (typeof t === 'string' ? t : t.target)).sort(), ['AppImage', 'deb', 'rpm', 'tar.gz']);
-  assert.ok(pkg.build.mac.target && pkg.build.win.target, 'mac (dmg) and Windows (nsis) are configured');
-  assert.ok(JSON.stringify(pkg.build.mac.target).includes('dmg') && JSON.stringify(pkg.build.win.target).includes('nsis'));
+  assert.ok(!pkg.build.mac && !pkg.build.win, 'Linux only: no macOS or Windows targets that do not work');
   // `npm run dist` goes through prueba/dist.js, a thin wrapper around electron-builder.
   assert.ok(pkg.scripts.dist, 'there is a dist script');
   const distScript = /prueba\/dist\.js/.test(pkg.scripts.dist) ? fs.readFileSync(path.join(RAIZ, 'prueba/dist.js'), 'utf8') : pkg.scripts.dist;

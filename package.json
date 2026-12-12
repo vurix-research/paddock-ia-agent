@@ -190,25 +190,6 @@
       ],
       "appArmorProfile": "build/apparmor-profile.tpl"
     },
-    "mac": {
-      "target": [
-        "dmg"
-      ],
-      "icon": "build/icon.png",
-      "category": "public.app-category.developer-tools",
-      "artifactName": "paddock-terminal-dashboard-${version}-${arch}.${ext}"
-    },
-    "win": {
-      "target": [
-        "nsis"
-      ],
-      "icon": "build/icon.png",
-      "artifactName": "paddock-terminal-dashboard-Setup-${version}.${ext}"
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true
-    },
     "onNodeModuleFile": "build/keep-node-files.js",
     "afterPack": "build/despues-empaquetar.js",
     "rpm": {
