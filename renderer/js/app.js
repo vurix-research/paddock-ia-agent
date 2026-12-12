@@ -25,7 +25,6 @@ import { crearMenuCab } from './menucab.js';
 import { crearTraspaso } from './traspaso.js';
 import { crearRelay } from './relay.js';
 import { crearHilos } from './hilos.js';
-import { analizar as analizarRepos } from './repos-core.js';
 import { crearReenvio } from './reenvio.js';
 import { crearLoops } from './loops.js';
 import { crearFilasUi } from './filas.js';
@@ -39,8 +38,6 @@ import { crearDiff } from './diff.js';
 import { crearParalelo } from './paralelo.js';
 import { crearNodos } from './nodos.js';
 import { crearOfertas } from './vista.js';
-import { urlsLocales } from './vista-core.js';
-import { urlsEnVista } from './autogrupos-core.js';
 import { crearDiagramas } from './diagramas.js';
 import { crearDestino } from './destino.js';
 import { crearMemoria } from './memoria.js';
@@ -62,7 +59,10 @@ import { contexto as contextoTeclado, resolver as resolverTecla, ciclo as cicloI
 import { combo as comboTecla, accionDe as accionDeAtajo, puedeAqui as puedeAtajoAqui, vigente as vigenteAtajos, fijar as fijarAtajos } from './atajos.js';
 import { itemsTablero, vecinoItem } from './externas-core.js';
 import { crearPaleta } from './paleta.js';
-import { desencimar } from './desencimar-core.js';
+import { iniciarDesencimar } from './desencimar-ui.js';
+import { iniciarRepos } from './repos-ui.js';
+import { restaurarTablero } from './restaurar-ui.js';
+import { iniciarAutoVistas } from './autovistas-ui.js';
 import { accionesPaleta } from './paleta-acciones.js';
 
 const info = await window.paddock.info();
@@ -518,25 +518,7 @@ async function alternarPausa() {
 }
 const relay = crearRelay({ cables: $('#cables'), consolas });
 const hilos = crearHilos({ cables: $('#cables'), consolas, obsidian, paresProyecto: () => (equipos ? equipos.lineasAuto() : []) });
-// Consoles with a Claude session in the same git repo (main/coord.js): a teal line between each pair and an "N in repo" badge in the header.
-let reposActivos = [];
-function pintarRepos() {
-  const { pares, por } = analizarRepos(reposActivos, (id) => !!consolas.porId(id));
-  hilos.repos(pares);
-  for (const c of consolas.lista()) {
-    const i = por.get(c.id);
-    c.repoEl.hidden = !i;
-    if (!i) continue;
-    c.repoEl.textContent = S.repo.insignia(i.total);
-    c.repoEl.title = S.repo.titulo(i.nombre, i.otras.map((id) => consolas.porId(id).nombre), i.fuera);
-  }
-}
-if (window.paddock.coord) {
-  const nuevos = (l) => { reposActivos = Array.isArray(l) ? l : []; pintarRepos(); };
-  window.paddock.coord.alCambiar(nuevos);
-  window.paddock.coord.leer().then(nuevos).catch(() => {});
-  setInterval(() => { if (!document.hidden) pintarRepos(); }, 2000);   // consoles opened or closed since the last event
-}
+iniciarRepos({ consolas, hilos });
 traspaso = crearTraspaso({ consolas, avisar: avisoT4, relay });
 reenvio = crearReenvio({ consolas, equipos: () => equipos.lista(), avisar: avisoT4, relay });
 let ultimoTraspaso = null; // outcome of the last handoff (read by the automatic test)
@@ -645,51 +627,8 @@ const vistaEnEquipo = (c, url, auto = false) => {
 };
 ofertasVista = crearOfertas({ abrir: (c, url, o = {}) => vistaEnEquipo(c, url, !!o.auto), autoAbrir: (c) => !!c.equipo, yaMostrada: (c, url) => { const n = nodos.vistas.deConsola(c); return !!(n && n.url === url); },
   comprobar: async (texto) => { const r = await window.paddock.vista.archivo(texto); return r && !r.error ? r.url : ''; } });
-// No card on top of another (desencimar-core.js): every second, cards of the active space that overlap come apart. Not while you
-// drag or resize, and never the card in focus / full screen. The card that changed last stays; the other one glides to a free spot.
-{
-  let antes = new Map();
-  const relojesDeslizar = new WeakMap();   // one timer per element: a second move cancels the pending clear of the first
-  const deslizar = (el) => { if (!el) return; el.style.transition = 'transform 240ms cubic-bezier(.2,.8,.2,1)'; clearTimeout(relojesDeslizar.get(el)); relojesDeslizar.set(el, setTimeout(() => { el.style.transition = ''; relojesDeslizar.delete(el); }, 260)); };
-  setInterval(() => {
-    if (document.hidden || !externasUi || !nodos || !restaurado || document.body.classList.contains('arrastrando')) return;
-    const cs = consolas.delActivo().filter((c) => !c.antes), xs = externasUi.delActivo().filter((c) => !c.antes);
-    if (consolas.delActivo().length + externasUi.delActivo().length !== cs.length + xs.length) return;   // something in focus: leave the board alone
-    const items = [...cs.map((c) => ({ key: 'c:' + c.id, caja: c.caja, c })), ...xs.map((c) => ({ key: 'x:' + c.id, caja: c.caja, c }))];
-    const fijas = nodos.lista().filter((n) => n.espacio === espacios.activo && n.caja && n.tipo !== 'trazo' && n.tipo !== 'texto').map((n) => n.caja);
-    const mov = desencimar(items, { antes, fijas });
-    for (const m of mov) {
-      const it = items.find((i) => i.key === m.key);
-      deslizar(it.c.el);
-      if (m.key[0] === 'c') consolas.mover(it.c, m.x, m.y);
-      else { const fija = it.c.fijada; externasUi.mover(it.c, m.x, m.y); it.c.fijada = fija; }   // a move by the board is not a pin: an ended card still goes away by itself
-    }
-    if (mov.length) guardarLuego();
-    antes = new Map(items.map((i) => [i.key, { ...i.c.caja }]));
-  }, 1000);
-}
-// Outside sessions of a team that mention a new local page (a dev server they started): it opens inside the team by itself.
-// The pages already in a card's history when Paddock first sees it never open (no flood of old servers at start).
-{
-  const vistas = new Map();   // card id → Set of URLs already seen
-  setInterval(() => {
-    if (!externasUi || !nodos) return;
-    const vivas = new Set();
-    for (const c of externasUi.tarjetas()) {
-      if (c.fin || c.tipo || !c.vista) continue;
-      vivas.add(c.id);
-      const urls = urlsEnVista(c.vista, urlsLocales);
-      let vistos = vistas.get(c.id);
-      if (!vistos) { vistas.set(c.id, new Set(urls)); continue; }
-      for (const u of urls) {
-        if (vistos.has(u)) continue;
-        vistos.add(u);
-        if (c.equipo && !(nodos.vistas.deConsola(c) && nodos.vistas.deConsola(c).url === u)) vistaEnEquipo(c, u, true);
-      }
-    }
-    for (const id of [...vistas.keys()]) if (!vivas.has(id)) vistas.delete(id);
-  }, 2000);
-}
+iniciarDesencimar({ consolas, espacios, externas: () => externasUi, nodos: () => nodos, restaurado: () => restaurado, guardarLuego });
+iniciarAutoVistas({ externas: () => externasUi, nodos: () => nodos, vistaEnEquipo });
 notaBoveda = crearNotaBoveda({ elegirConsola: (ancla, titulo) => destino.elegir(ancla, titulo), consolas, avisar: avisoT4, notasApp: () => estado.ajustes.notasApp });
 memoria = crearMemoria({
   consolas, home, carpetaPorDefecto: () => espacios.actual().cwd || estado.ajustes.carpeta || home, elegirConsola: (ancla, titulo) => destino.elegir(ancla, titulo), avisar: avisoT4,
@@ -986,31 +925,7 @@ addEventListener('keydown', (e) => {
 });
 
 // ---------- reopening: recreate the consoles of the saved board ----------
-{
-  const t = guardado;
-  consolas.fijarSiguienteId(t.siguienteId);
-  for (const g of t.consolas) {
-    const ag = estado.agentes.find((a) => a.id === g.agente);
-    if (!ag) continue;
-    // Can it be resumed? With {id} the saved session_id is needed; without {id} (e.g. --continue) having "resume" is enough.
-    // A Claude session id with no conversation behind it (the console was closed at the trust prompt) is dropped: start fresh instead of "--resume".
-    if (g.sessionId && ag.estado === 'hooks-claude' && !(await window.paddock.sesionResumible(g.sessionId, g.cwd).catch(() => true))) g.sessionId = null;
-    const retomable = !!(ag.resume && ag.resume.length && (!ag.resume.some((x) => x.includes('{id}')) || g.sessionId));
-    // one bad saved console must not stop the start-up (and with it every later save)
-    try { consolas.crear(ag, g.cwd, null, { id: g.id, caja: g.caja, nombre: g.nombre, sessionId: g.sessionId, retomable, espacio: g.espacio, equipo: g.equipo, rol: g.rol, orq: g.orq, conectadas: g.conectadas, perfil: g.perfil }); }
-    catch (err) { console.error('restore console', g.id, err); }
-  }
-  try { if (t.filas && t.filas.length) { const n = filas.restaurar(t.filas); if (n) setTimeout(() => avisoT4(S.filas.restauradas(n)), 900); } } catch (err) { console.error('restore queues', err); }
-  try { if (t.paralelos && t.paralelos.length) paralelo.restaurar(t.paralelos); } catch (err) { console.error('restore parallel runs', err); }
-  try { if (t.loops && t.loops.length) { loops.motor.restaurar(t.loops); setTimeout(() => avisoT4(S.loops.avisoPausadoRestaurar(t.loops.length)), 600); } } catch (err) { console.error('restore loops', err); }
-  const v = espacios.actual().vista;
-  if (v) { Object.assign(tablero.vista, v); tablero.aplicar(); }
-  consolas.mostrarEspacio(); equipos.refrescar();
-  try { nodos.restaurar(t.nodos, t.siguienteNodo); } catch (err) { console.error('restore nodes', err); }
-  consolas.enfocar(null);
-  window.__tableroRestaurado = t.consolas.length;
-  if (!v && consolas.delActivo().length) encuadrarTodo(false);
-}
+await restaurarTablero({ guardado, consolas, agentes: () => estado.agentes, filas, paralelo, loops, avisoT4, espacios, tablero, equipos, nodos, encuadrarTodo });
 restaurado = true;
 // Music moved to the dock: a big Now playing card from the old layout goes (the Widgets drawer still adds one).
 if (migrarLayout) { const viejas = nodos.lista().filter((n) => n.tipo === 'sonando'); for (const n of viejas) nodos.borrar(n); if (viejas.length) guardarLuego(); }

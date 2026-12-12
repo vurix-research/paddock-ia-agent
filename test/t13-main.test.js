@@ -175,7 +175,7 @@ test('new Claude (T): the new Claude opens silently on its workspace, nothing fo
   assert.match(AF.luaExec('alacritty -e x', 3), /workspace = '3 silent'/);
   const src = fs.readFileSync(path.join(__dirname, '..', 'main', 'abrir-fuera.js'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
   assert.ok(!/focus/i.test(src), 'abrir-fuera never focuses anything');
-  const idx = fs.readFileSync(path.join(__dirname, '..', 'main', 'index.js'), 'utf8');
+  const idx = require('./fuente-main').fuenteMain();
   const bloque = idx.slice(idx.indexOf("manejar('agentes:abrir-fuera'"), idx.indexOf("manejar('tablero:leer'")).replace(/\/\/.*$/gm, '');
   assert.ok(!/focus|zoom\./i.test(bloque), 'the handler does not focus or jump');
   assert.match(bloque, /for \(const ms of \[250, 700/);

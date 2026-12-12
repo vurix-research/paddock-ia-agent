@@ -12,6 +12,7 @@ import { ATAJOS } from '../renderer/js/ayuda.js';
 
 const RAIZ = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const leer = (f) => fs.readFileSync(path.join(RAIZ, f), 'utf8');
+const { fuenteMain, estilosCss } = (await import('node:module')).createRequire(import.meta.url)('./fuente-main.js');
 
 // A fake board: 2 consoles and 1 outside card on a row, with a log of what was done.
 function tablero({ dialogo = false, foco = null } = {}) {
@@ -98,7 +99,7 @@ test('paddock-api: `tecla` needs no console id and returns the board answer; wit
 test('page wiring: start-up focus, visible highlight, confirm text of the real terminal, help sheet and README', () => {
   const app = leer('renderer/js/app.js');
   assert.ok(app.includes('crearTeclas(') && app.includes('asegurarFoco();') && app.includes('tecla: (a) => teclasHypr.ejecutar(a)'));
-  assert.match(leer('renderer/estilos.css'), /\.consola\.foco \{[^}]*0 0 0 2px/);
+  assert.match(estilosCss(), /\.consola\.foco \{[^}]*0 0 0 2px/);
   assert.strictEqual(S.externas.cerrarTitulo('Kira'), 'Close the real terminal window of Kira?'); assert.strictEqual(S.externas.cerrarTexto, 'Enter = yes, Esc = no');
   const ay = ATAJOS.find(([t]) => t === 'Hyprland keys'); assert.ok(ay, 'help sheet has the section');
   const txt = JSON.stringify(ay);
@@ -108,6 +109,6 @@ test('page wiring: start-up focus, visible highlight, confirm text of the real t
     const r = leer(f);
     for (const t of [titulo, 'Super', 'paddock key close', 'paddock key jump', 'snippet']) assert.ok(r.includes(t), `${f}: ${t}`);
   }
-  const main = leer('main/index.js'), pre = leer('preload.js');
+  const main = fuenteMain(), pre = leer('preload.js');
   assert.ok(main.includes("manejar('externas:cerrar'") && pre.includes("'externas:cerrar'"));
 });

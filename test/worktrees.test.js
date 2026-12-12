@@ -160,7 +160,7 @@ test('the page only sends folders, names and choices: no command goes through th
   const linea = pre.split('\n').find((l) => /worktree: \{/.test(l)) || '';
   assert.ok(linea, 'the preload exposes worktree');
   assert.doesNotMatch(linea, /comando|exec|spawn/);
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main', 'index.js'), 'utf8');
+  const main = require('./fuente-main').fuenteMain();
   assert.match(main, /manejar\('worktree:ajustesGuardar'[\s\S]{0,900}showMessageBox/, 'a new setup command needs a native confirmation');
   assert.match(main, /manejar\('worktree:pr'[\s\S]{0,400}confirmarPush/, 'the PR push reuses the native push confirmation');
 });

@@ -11,6 +11,7 @@ import { S } from '../renderer/js/strings.js';
 
 const RAIZ = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const leer = (f) => fs.readFileSync(path.join(RAIZ, f), 'utf8');
+const { estilosCss } = (await import('node:module')).createRequire(import.meta.url)('./fuente-main.js');
 const AHORA = 10_000_000;
 
 test('queue: only "needs you", the one waiting longest first, consoles and outside cards mixed', () => {
@@ -132,7 +133,7 @@ test('texts: wait times, Sort, the setting and the Shortcuts list', () => {
 });
 
 test('wiring: one source of truth (the Pit wall list), N follows the strip, Sort in the board menu and the Pit wall, the setting saved', () => {
-  const app = leer('renderer/js/app.js'), pr = leer('renderer/js/prioridad.js'), aj = leer('main/ajustes.js'), css = leer('renderer/estilos.css');
+  const app = leer('renderer/js/app.js'), pr = leer('renderer/js/prioridad.js'), aj = leer('main/ajustes.js'), css = estilosCss();
   assert.match(app, /items: \(\) => mapa\.items\(\{ mensajes: false \}\)/);
   assert.match(app, /const saltarSiguiente = \(\) => \(prioridad \? prioridad\.siguiente\(\) : false\)/);
   assert.match(app, /alOrdenar: \(\) => ordenarTablero\(\)/);

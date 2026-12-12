@@ -130,7 +130,7 @@ test('voice · safeStorage: never plain text, refuses when the system cannot enc
 test('voice · wiring: the key is never sent to the page, the microphone is the only permission, the command needs confirmation', () => {
   const pre = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
   assert.ok(/guardarClave/.test(pre) && !/leerClave|voz:clave-leer/.test(pre), 'write-only from the page');
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main', 'index.js'), 'utf8');
+  const main = require('./fuente-main').fuenteMain();
   assert.match(main, /soloMicrofono[\s\S]*?permiso === 'media'[\s\S]*?every\(\(t\) => t === 'audio'\)/);
   assert.match(main, /voz:clave'[\s\S]*?hay: voz\.clave\.existe\(\), seguro: await/);
   assert.match(main, /permitidos\.voz\.modo === 'command'[\s\S]*?showMessageBox/);

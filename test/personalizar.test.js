@@ -116,6 +116,6 @@ test('settings: the glass effect is on by default and only a boolean turns it of
   assert.strictEqual(limpiar({ vidrio: 'no' }).vidrio, true);
   const css = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'rendimiento.css'), 'utf8');
   assert.match(css, /html\.sin-vidrio \{[^}]*--blur-cromo: none;[^}]*--blur-menu: none;/);
-  const estilos = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'estilos.css'), 'utf8');
+  const estilos = require('./fuente-main').estilosCss();
   assert.ok(!/backdrop-filter: blur\(/.test(estilos.slice(estilos.indexOf('Design layer v6'))), 'the v6 layer only blurs through the variables');
 });

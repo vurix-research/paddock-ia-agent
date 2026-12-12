@@ -138,7 +138,7 @@ test('conCacheClientes: `clients -j` is shared (in flight and for ttl); other co
 });
 
 test('index.js: test mode is ignored when packaged; the packaged app never reads PADDOCK_PRUEBA directly', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'main', 'index.js'), 'utf8');
+  const src = require('./fuente-main').fuenteMain();
   assert.match(src, /const PADDOCK_PRUEBA = !!process\.env\.PADDOCK_PRUEBA && !app\.isPackaged;/);
   assert.ok(!/process\.env\.PADDOCK_PRUEBA/.test(src.replace(/const PADDOCK_PRUEBA = [^\n]*/, '')));
 });

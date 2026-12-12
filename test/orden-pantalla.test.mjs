@@ -11,6 +11,7 @@ import { resolver } from '../renderer/js/teclas-tablero.js';
 
 const require = createRequire(import.meta.url);
 const leer = (f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+const { fuenteMain } = (await import('node:module')).createRequire(import.meta.url)('./fuente-main.js');
 
 test('migration: an older screen (Music and Checklist on the rail, Note and Draw hidden) moves to the three groups', () => {
   const viejo = { oculto: ['borrar', 'imagen', 'lapiz', 'lista', 'nota', 'dock'], orden: ['terminal', 'nueva', 'grupo', 'musica', 'nota', 'lista', 'lapiz', 'imagen', 'presets', 'borrar', 'uso', 'sistema'],
@@ -40,7 +41,7 @@ test('settings: interfazVersion is a small integer, Shortcuts has no saved place
   assert.strictEqual(A.limpiar({ interfazVersion: 2 }).interfazVersion, 2);
   for (const v of ['2', -1, 1.5, 1000]) assert.strictEqual(A.limpiar({ interfazVersion: v }).interfazVersion, 0, String(v));
   assert.deepStrictEqual(A.limpiar({ posiciones: { atajos: { x: 0, y: 1 } } }).posiciones, {});
-  assert.ok(/'pantalla', 'interfazVersion',/.test(leer('main/index.js')), 'the page may save it');
+  assert.ok(/'pantalla', 'interfazVersion',/.test(fuenteMain()), 'the page may save it');
 });
 
 test('music in the top bar: asks every second while something shows, slowly while it waits, never without a place to show it', () => {

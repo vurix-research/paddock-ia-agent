@@ -146,8 +146,8 @@ test('tieneConversacion: needs a transcript with at least one real user message'
   assert.strictEqual(T.tieneConversacion([proy], '../etc', '/x'), false, 'bad ids never touch the disk');
   const otro = path.join(tmp(), 'projects'); fs.mkdirSync(path.join(otro, '-p'), { recursive: true }); fs.writeFileSync(path.join(otro, '-p', 'perfil.jsonl'), L({ type: 'user', message: { content: 'hi' } }));
   assert.strictEqual(T.tieneConversacion([proy, otro], 'perfil', '/p'), true, 'profile roots count');
-  assert.match(fs.readFileSync(path.join(RAIZ, 'main', 'index.js'), 'utf8'), /sesionResumible\(id, carpeta, perfilUsado\)/, 'pty:crear checks before adding --resume');
-  assert.match(fs.readFileSync(path.join(RAIZ, 'renderer', 'js', 'app.js'), 'utf8'), /sesionResumible\(g\.sessionId/, 'restoring the board checks too');
+  assert.match(require('./fuente-main').fuenteMain(), /sesionResumible\(id, carpeta, perfilUsado\)/, 'pty:crear checks before adding --resume');
+  assert.match(fs.readFileSync(path.join(RAIZ, 'renderer', 'js', 'restaurar-ui.js'), 'utf8'), /sesionResumible\(g\.sessionId/, 'restoring the board checks too');
 });
 
 // ---------------------------------------------------------------- opening in a real terminal
@@ -214,7 +214,7 @@ test('tablero.json keeps the short name of every outside session', () => {
 test('the app files ship what T10 needs', () => {
   const pk = JSON.parse(fs.readFileSync(path.join(RAIZ, 'package.json'), 'utf8'));
   assert.ok(pk.build.asarUnpack.includes('bin/**'), 'bin/paddock-run stays outside the asar so it can run');
-  assert.match(fs.readFileSync(path.join(RAIZ, 'main', 'index.js'), 'utf8'), /PADDOCK_PRUEBA \? \{ disponible: false/, 'tests never get the real Hyprland by default');
+  assert.match(require('./fuente-main').fuenteMain(), /PADDOCK_PRUEBA \? \{ disponible: false/, 'tests never get the real Hyprland by default');
 });
 
 // ---------------------------------------------------------------- audit fixes

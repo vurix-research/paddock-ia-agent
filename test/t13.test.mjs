@@ -14,6 +14,7 @@ import { S } from '../renderer/js/strings.js';
 
 const RAIZ = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const leer = (f) => fs.readFileSync(path.join(RAIZ, f), 'utf8');
+const { estilosCss } = (await import('node:module')).createRequire(import.meta.url)('./fuente-main.js');
 
 // Places cards one by one like the board does: every new card sees the ones already there.
 function colocarTodas(proyectos, previas = []) {
@@ -153,7 +154,7 @@ test('dock helpers: badge (workspace number / "hidden" / nothing), lit vs dim, t
   assert.doesNotMatch(dock, /crearAppsTarjetas|app-cuerpo/, 'no app cards any more');
   assert.match(leer('renderer/js/app.js'), /crearDock\(\{ avisar: avisoT4,/);
   assert.match(S.apps.seccion, /^App icons$/);
-  assert.match(leer('renderer/estilos.css'), /\.dock-ico\.off \.dock-cara \{ opacity/);
+  assert.match(estilosCss(), /\.dock-ico\.off \.dock-cara \{ opacity/);
 });
 
 test('click rules: an agent name never jumps, a Shell name does; a drag that comes back is not a click; the team answer rule; ephemeral ids are not saved', async () => {

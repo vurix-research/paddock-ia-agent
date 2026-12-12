@@ -6,7 +6,7 @@ import { lineasDe } from './cola.js';
 import { tomaEnTerminal, vigente } from './atajos.js';
 
 const FUENTE = '"Paddock Mono", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace';
-// Graphite, calm ANSI colors: readable all day, nothing neon. Background = --consola in estilos.css.
+// Graphite, calm ANSI colors: readable all day, nothing neon. Background = --consola in css/01-base.css.
 export const tema = (acento) => ({
   background: '#101011', foreground: '#E4E4E7', cursor: acento, cursorAccent: '#101011',
   selectionBackground: 'rgba(255, 255, 255, 0.18)', selectionInactiveBackground: 'rgba(255, 255, 255, 0.09)',

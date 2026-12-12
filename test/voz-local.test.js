@@ -178,7 +178,7 @@ test('crearVoz "local": needs the model, needs decoded audio, passes the languag
 test('the engine process never goes to the network and is wired through IPC with a progress channel', () => {
   const proc = fs.readFileSync(path.join(__dirname, '../main/voz-local-proceso.js'), 'utf8');
   assert.match(proc, /allowRemoteModels = false/);
-  const idx = fs.readFileSync(path.join(__dirname, '../main/index.js'), 'utf8');
+  const idx = require('./fuente-main').fuenteMain();
   for (const c of ['voz:local-estado', 'voz:local-bajar', 'voz:local-cancelar', 'voz:local-borrar']) assert.ok(idx.includes(`'${c}'`), c);
   assert.match(idx, /utilityProcess\.fork/);
   assert.match(idx, /motorLocal\.parar\(\)/, 'the engine is stopped on quit');

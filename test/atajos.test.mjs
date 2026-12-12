@@ -12,6 +12,7 @@ import { S } from '../renderer/js/strings.js';
 
 const RAIZ = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const leer = (f) => fs.readFileSync(path.join(RAIZ, f), 'utf8');
+const { fuenteMain } = (await import('node:module')).createRequire(import.meta.url)('./fuente-main.js');
 const ev = (o) => ({ ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, code: '', ...o });
 const libre = { dialogo: false, enTerminal: false, escribiendo: false, enBoton: false };
 
@@ -103,7 +104,7 @@ test('settings keep the shortcuts; the editor has Reset and an always-there Rese
   const require = createRequire(import.meta.url);
   const aj = leer('main/ajustes.js');
   assert.ok(aj.includes('atajos: {},') && aj.includes('a.atajos = limpiarAtajos(o.atajos)'));
-  assert.ok(leer('main/index.js').includes("'rielWidgets', 'atajos',"), 'the page may save them');
+  assert.ok(fuenteMain().includes("'rielWidgets', 'atajos',"), 'the page may save them');
   const ay = leer('renderer/js/ayuda.js');
   assert.ok(ay.includes("id: 'at-reset-todo'") && !/at-reset-todo[^\n]*hidden/.test(ay), 'Reset all is always shown');
   assert.ok(ay.includes('A.restablecer(personal, a.id)'));

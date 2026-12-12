@@ -27,7 +27,7 @@ test('el preload no deja mandar un comando para ejecutar', () => {
   const sinObjetivo = p.split('\n').filter((l) => !/^\s*objetivo: \{ correr:/.test(l) && !/^\s*agregarPropia: \(o\) => ipcRenderer\.invoke\('apps:agregarPropia'/.test(l)).join('\n');
   assert.doesNotMatch(sinObjetivo, /comando|exec|spawn/);
   assert.strictEqual(p.split('\n').filter((l) => /objetivo:correr/.test(l)).length, 1);
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main', 'index.js'), 'utf8');
+  const main = require('./fuente-main').fuenteMain();
   assert.match(main, /apps:agregarPropia[\s\S]{0,600}r\.comando && !PADDOCK_PRUEBA[\s\S]{0,200}showMessageBox/, 'the own-command shortcut asks a native confirmation');
   assert.match(main, /manejar\('objetivo:correr'[\s\S]*?showMessageBox[\s\S]*?correrObjetivo/);
 });

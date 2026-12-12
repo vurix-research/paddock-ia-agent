@@ -254,6 +254,6 @@ test('diagram export: a PNG or a JSON .excalidraw file, with a safe name', () =>
 test('the preload exposes images, memory, repo and export without any command to run', () => {
   const p = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
   for (const k of ['imagenes:guardar', 'imagenes:exportar', 'memoria:leer', 'memoria:guardar', 'repo:grafo', 'exportar:guardar', 'boveda:nota', 'obsidian:abrir']) assert.ok(p.includes(`'${k}'`), k);
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main', 'index.js'), 'utf8');
+  const main = require('./fuente-main').fuenteMain();
   assert.match(main, /manejar\('obsidian:abrir'[\s\S]*?rutaEnBoveda[\s\S]*?openExternal/);
 });

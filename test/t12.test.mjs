@@ -9,6 +9,7 @@ import { S } from '../renderer/js/strings.js';
 
 const RAIZ = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const leer = (f) => fs.readFileSync(path.join(RAIZ, f), 'utf8');
+const { estilosCss } = (await import('node:module')).createRequire(import.meta.url)('./fuente-main.js');
 const libre = { dialogo: false, enTerminal: false, escribiendo: false, enBoton: false, item: { tipo: 'consola' }, modoFoco: false };
 const r = (e, ctx = {}) => resolver({ shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...e }, { ...libre, ...ctx });
 // a tiny element: closest(sel) matches when any listed class/tag is among `en`
@@ -72,7 +73,7 @@ test('wiring, help, README, CSS', () => {
   const ext = leer('renderer/js/externas.js'); const teclaExt = ext.slice(ext.indexOf('function tecla(c, e)'), ext.indexOf('function tecla(c, e)') + 600);
   assert.ok(teclaExt.length > 100 && !/ArrowUp/.test(teclaExt), 'arrows no longer scroll an outside card (Up/Down only walk the history of its write line)');
   assert.ok(leer('renderer/js/consolas.js').includes("tabindex: '-1'"));
-  assert.match(leer('renderer/estilos.css'), /\.consola\.foco \{ outline: 3px/);
+  assert.match(estilosCss(), /\.consola\.foco \{ outline: 3px/);
   const hoja = JSON.stringify(S.ayuda.grupos);
   for (const k of ['Board keys', 'H J K L', 'Shift H J K L', 'Ctrl Shift Esc', 'Shift F', '1…9', 'Shift Tab']) assert.ok(hoja.includes(k), k);
   const rd = leer('docs/guide.md'); for (const k of ['Board keys (no Super, no Ctrl)', 'Ctrl Shift Esc', 'Shift F']) assert.ok(rd.includes(k), k);

@@ -12,6 +12,7 @@ import { ATAJOS } from '../renderer/js/ayuda.js';
 
 const RAIZ = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const leer = (f) => fs.readFileSync(path.join(RAIZ, f), 'utf8');
+const { estilosCss } = (await import('node:module')).createRequire(import.meta.url)('./fuente-main.js');
 const x = (id, n, extra = {}) => ({ id, n, estado: 'trabajando', necesita: null, ...extra });
 
 test('reconciliar: new sessions get a card, ended ones are marked once, and leave after the grace period unless pinned', () => {
@@ -74,7 +75,7 @@ test('the shortcut sheet, README and strings describe the outside cards (no side
 });
 
 test('rails: left = add (with names, whiteboard tools always shown), right = see and arrange; the docked Outside panel CSS is gone', () => {
-  const css = leer('renderer/estilos.css'), html = leer('renderer/index.html');
+  const css = estilosCss(), html = leer('renderer/index.html');
   const izq = html.slice(html.indexOf('<nav class="riel"'), html.indexOf('</nav>')), der = html.slice(html.indexOf('pildora bandeja'), html.indexOf('class="pildora necesitan"'));
   // three groups split by a line: add work · board tools · arrange and help
   const grupos = izq.split('<hr>').map((g) => [...g.matchAll(/<button id="([^"]+)"/g)].map((m) => m[1]));

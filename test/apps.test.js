@@ -11,6 +11,7 @@ const { crearZoom } = require('../main/zoom');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'paddock-apps-'));
 const leer = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const { fuenteMain } = require('./fuente-main');
 const win = (address, clase, titulo, ws = '1', extra = {}) => ({ address, class: clase, initialClass: clase, title: titulo, workspace: { id: 1, name: ws }, fullscreen: 0, pid: 500, mapped: true, ...extra });
 
 test('estadoApps: open, hidden (special workspace), closed; class compare ignores case; workspace number for the badge', () => {
@@ -278,8 +279,8 @@ test('keys and board: Enter jumps on outside cards, the item list has no app car
   assert.match(tituloIcono({ nombre: 'Top Bar', tipo: 'proceso', estado: 'open' }), /top bar/i);
   assert.ok(appDesdeForm({ nombre: 'X', tipo: 'navegador', texto: 'X', abrir: 'ftp://x' }).error);
   assert.deepStrictEqual(appDesdeForm({ nombre: 'My App', tipo: 'ventana', texto: 'MyApp', abrir: 'myapp' }, [{ id: 'my-app' }]).app.id, 'my-app-2');
-  assert.ok(/'voz', 'bienvenida', 'apps'/.test(leer('main/index.js')), 'the page may save apps');
-  assert.ok(/'apps:ir'/.test(leer('main/index.js')) && /'apps:lista'/.test(leer('main/index.js')) && /'apps:icono'/.test(leer('main/index.js')));
+  assert.ok(/'voz', 'bienvenida', 'apps'/.test(fuenteMain()), 'the page may save apps');
+  assert.ok(/'apps:ir'/.test(fuenteMain()) && /'apps:lista'/.test(fuenteMain()) && /'apps:icono'/.test(fuenteMain()));
   assert.ok(!/App cards/.test(leer('renderer/js/strings.js')), 'the settings section is "App icons"');
   assert.match(leer('renderer/js/strings.js'), /seccion: 'App icons'/);
 });

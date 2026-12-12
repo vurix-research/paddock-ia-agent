@@ -12,7 +12,7 @@
 
 /* Glass off (integrated or slow GPU): backdrop-filter is the costliest effect of the chrome, so it has a single switch.
    Settings › Appearance › Glass effect sets html.sin-vidrio; the system's "reduce transparency" does the same.
-   Every glass surface in estilos.css reads these variables: no blur, and a solid surface instead of the tint. */
+   Every glass surface in the css/ folder reads these variables: no blur, and a solid surface instead of the tint. */
 html.sin-vidrio { --blur-cromo: none; --blur-menu: none; --mat-cromo: var(--mat-solido); --mat-menu: var(--mat-solido); --mat-panel: var(--mat-solido); }
 @media (prefers-reduced-transparency: reduce) {
   :root, html.claro { --blur-cromo: none; --blur-menu: none; --mat-cromo: var(--mat-solido); --mat-menu: var(--mat-solido); --mat-panel: var(--mat-solido); }
