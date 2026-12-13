@@ -651,6 +651,9 @@ export const S = {
     termino: 'Finished', espera: 'Waits for you', esperaPregunta: (q) => `Waits for you: ${q}`, error: 'Failed', atasco: 'Looks stuck',
     subs: (n) => `${n} ${n === 1 ? 'sub-agent' : 'sub-agents'} finished`, ir: (n) => `Jump to ${n}`,
   },
+  version: {
+    nueva: (v) => `v${v} available`, titulo: (v, a) => `Paddock ${v} is out (you have ${a}). Open the download page`, omitir: 'Hide until the next version',
+  },
   retomar: {
     boton: 'Resume', titulo: 'Open this session again in a new terminal (claude --resume)', abriendo: (n) => `Resuming ${n}…`, fallo: (e) => `Could not resume: ${e || 'unknown error'}`,
   },

@@ -298,6 +298,7 @@ const IPC = [
   require('./ipc/apps'),
   require('./ipc/externas'),
   require('./ipc/puertos'),
+  require('./ipc/version'),
   require('./ipc/tablero'),
   require('./ipc/ventana'),
 ];

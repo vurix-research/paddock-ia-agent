@@ -66,6 +66,7 @@ import { restaurarTablero } from './restaurar-ui.js';
 import { iniciarAutoVistas } from './autovistas-ui.js';
 import { accionesPaleta } from './paleta-acciones.js';
 import { crearPuertosUi } from './puertos.js';
+import { crearVersionUi } from './version.js';
 
 const info = await window.paddock.info();
 document.title = info.nombre;
@@ -340,6 +341,8 @@ externasUi = crearExternasTarjetas({
 const puertosUi = crearPuertosUi({ confirmar, avisar: (t, k) => avisoT4(t, k), abrirVista: (c, url) => { const r = nodos.vista(url, { consola: c }); if (r) guardarLuego(); },
   tarjetas: () => [...consolas.ordenadas().map((c) => ({ el: c.puertosEl, id: c.id, consola: c })), ...externasUi.tarjetas().filter((c) => !c.tipo).map((c) => ({ el: c.puertosEl, id: c.id }))] });
 window.paddock.puertos.alCambiar((m) => puertosUi.poner(m));
+// New version notice in the top bar (main/ipc/version.js asks GitHub for the latest release).
+crearVersionUi();
 window.paddock.puertos.leer().then((m) => puertosUi.poner(m)).catch(() => {});
 setInterval(() => { if (!document.hidden) puertosUi.reaplicar(); }, 5000);   // cards created after the last map arrived
 // Right-click on an app block of the board: back to the dock (or its settings).

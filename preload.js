@@ -78,6 +78,7 @@ contextBridge.exposeInMainWorld('paddock', {
   traspaso: { archivo: () => ipcRenderer.invoke('traspaso:archivo'), existe: (r) => ipcRenderer.invoke('traspaso:existe', String(r)), leer: (r) => ipcRenderer.invoke('traspaso:leer', String(r)), borrar: (r) => ipcRenderer.send('traspaso:borrar', String(r)) },
   objetivo: { correr: (cwd, comando) => ipcRenderer.invoke('objetivo:correr', String(cwd), String(comando)) },
   // Servers (ports in LISTEN) of each agent: { cardId: [{ puerto, pid, comando }] }; stop one (main checks that it belongs to that agent)
+  version: { leer: () => ipcRenderer.invoke('version:leer'), alNueva: oyente('version:nueva'), abrir: () => ipcRenderer.invoke('version:abrir') },
   puertos: { leer: () => ipcRenderer.invoke('puertos:leer'), alCambiar: oyente('puertos:mapa'), parar: (id, pid, puerto) => ipcRenderer.invoke('puertos:parar', String(id), Number(pid), Number(puerto)) },
   tablero: { leer: () => ipcRenderer.invoke('tablero:leer'), guardar: (t) => ipcRenderer.invoke('tablero:guardar', t), guardarSync: (t) => ipcRenderer.sendSync('tablero:guardar-sync', t), alPedirGuardado: oyente('tablero:guardar-ya'), guardadoFinal: () => ipcRenderer.send('tablero:guardado-final') },
   presets: { leer: () => ipcRenderer.invoke('presets:leer'), guardar: (l) => ipcRenderer.invoke('presets:guardar', l) },
