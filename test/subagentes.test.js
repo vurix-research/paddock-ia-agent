@@ -15,7 +15,7 @@ test('subagentes: running ones (no finished, fresh transcript) and just-finished
   };
   poner('vivo', { description: 'Audit code', agentType: 'general-purpose', model: 'sonnet' }, 5000);
   poner('recien', { description: 'Done now', finished: true }, 10000);
-  poner('viejo', { description: 'Done long ago', finished: true }, 120000);
+  poner('viejo', { description: 'Done long ago', finished: true }, 11 * 60000);   // finished ones stay 10 min
   poner('muerto', { description: 'Killed', model: 'haiku' }, 60 * 60000);
   fs.writeFileSync(path.join(dir, 'agent-roto.meta.json'), '{no json');
   const r = leerSubagentes(dir);

@@ -16,6 +16,8 @@ const MAX_PENDIENTES = 64;
 const MAX_COSTOS = 4000;           // message ids remembered to price each message once (the log repeats a message while it streams)
 const MAX_EDITADOS = 40;          // files a session edited, newest kept (to warn when two sessions touch the same file)
 const EDITORES = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+const MAX_TAREAS = 8, TAREA_FIN_MS = 10 * 60000, TAREA_VIVA_MS = 2 * 3600000;   // background shell tasks: kept, shown after finishing, longest running
+const ID_TAREA = /^[A-Za-z0-9_-]{4,40}$/;
 
 const corto = (s, n) => { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length <= n ? s : s.slice(0, n - 1) + '…'; };
 const recorte = (s, n) => { s = String(s == null ? '' : s).replace(/\r/g, '').replace(/[ \t]+$/gm, '').trim(); return s.length <= n ? s : s.slice(0, n - 1) + '…'; };
@@ -56,6 +58,7 @@ function aplicar(t, e) {
   if (e.type === 'attachment') {   // a message from another session that waited in the queue
     const q = e.attachment && typeof e.attachment.prompt === 'string' ? e.attachment.prompt : '';
     if (q.includes('from-name="')) for (const [, n] of q.matchAll(/from-name="([^"]{1,200})"/g)) contacto(t, n, e.timestamp);
+    if (q.includes('<task-notification>')) finTareas(t, q, e.timestamp);
     return;
   }
   if (e.type === 'user') {
@@ -63,9 +66,12 @@ function aplicar(t, e) {
     // A message from another Claude session arrives as text with from-name="<its title>": remember who talks to this one.
     const crudo = typeof m === 'string' ? m : Array.isArray(m) ? m.map((b) => (b && typeof b.text === 'string' ? b.text : '')).join('\n') : '';
     if (crudo.includes('from-name="')) for (const [, n] of crudo.matchAll(/from-name="([^"]{1,200})"/g)) contacto(t, n, e.timestamp);
+    if (crudo.includes('<task-notification>')) finTareas(t, crudo, e.timestamp);
+    const bg = e.toolUseResult && typeof e.toolUseResult === 'object' ? e.toolUseResult.backgroundTaskId : null;
     if (Array.isArray(m)) for (const b of m) {
       if (!b || b.type !== 'tool_result') continue;
       const p = t.pendientes.get(b.tool_use_id);
+      if (typeof bg === 'string' && ID_TAREA.test(bg)) nuevaTarea(t, bg, p ? p.desc || p.resumen : '', e.timestamp);
       if (!p) continue;
       t.pendientes.delete(b.tool_use_id);
       for (let i = t.entradas.length - 1; i >= 0; i--) if (t.entradas[i].id === b.tool_use_id) { t.entradas[i] = { ...t.entradas[i], ok: b.is_error ? false : true }; t.rev++; break; }
@@ -108,11 +114,34 @@ function aplicar(t, e) {
       if (b.name === 'SendMessage' && b.input && typeof b.input.to === 'string') contacto(t, b.input.to, e.timestamp);
       if (id) {
         const inp = b.input && typeof b.input === 'object' ? b.input : {};
-        t.pendientes.set(id, { nombre: b.name, resumen: entrada.t, orden: t.rev, ...(b.name === 'AskUserQuestion' ? { preguntas: preguntasDe(inp) } : { detalle: recorte(inp.command || inp.file_path || inp.url || inp.pattern || '', 300) }) });
+        t.pendientes.set(id, { nombre: b.name, resumen: entrada.t, orden: t.rev, desc: corto(inp.description || inp.command || '', 80), ...(b.name === 'AskUserQuestion' ? { preguntas: preguntasDe(inp) } : { detalle: recorte(inp.command || inp.file_path || inp.url || inp.pattern || '', 300) }) });
         if (t.pendientes.size > MAX_PENDIENTES) t.pendientes.delete(t.pendientes.keys().next().value);
       }
     }
   }
+}
+// Background shell tasks (Bash run_in_background): born with the tool result's backgroundTaskId, finished by a <task-notification>.
+function nuevaTarea(t, id, desc, ts) {
+  if (!t.tareas) t.tareas = new Map();
+  if (t.tareas.has(id)) return;
+  t.tareas.set(id, { id, desc: corto(desc, 80) || 'Background task', desde: Date.parse(ts) || Date.now(), fin: 0, estado: '' });
+  if (t.tareas.size > MAX_TAREAS) t.tareas.delete(t.tareas.keys().next().value);
+  t.rev++;
+}
+function finTareas(t, texto, ts) {
+  if (!t.tareas || !t.tareas.size) return;
+  for (const [, bloque] of String(texto).matchAll(/<task-notification>([\s\S]{0,4000}?)<\/task-notification>/g)) {
+    const id = (bloque.match(/<task-id>([^<]{1,60})<\/task-id>/) || [])[1], estado = (bloque.match(/<status>([a-z_]{1,20})<\/status>/) || [])[1];
+    const x = id && t.tareas.get(id.trim());
+    if (!x || !estado || x.fin) continue;
+    x.fin = Date.parse(ts) || Date.now(); x.estado = estado; t.rev++;
+  }
+}
+// Tasks to show: running ones (up to 2 h) and the ones that finished in the last 10 minutes.
+function tareasDe(t, ahora = Date.now()) {
+  if (!t.tareas) return [];
+  return [...t.tareas.values()].filter((x) => (x.fin ? ahora - x.fin < TAREA_FIN_MS : ahora - x.desde < TAREA_VIVA_MS))
+    .map((x) => ({ id: x.id, desc: x.desc, desde: x.desde, fin: !!x.fin, mal: !!x.fin && x.estado !== 'completed' }));
 }
 // Another session this one sent a message to or got one from (by its name, as ListAgents shows it), newest kept.
 function contacto(t, nombre, ts) {
@@ -244,4 +273,4 @@ function pedido(t, estado) {
 // ctx: tokens in use; ventana: 200k unless the session has gone past that (then it runs with the 1M window).
 const vista = (t, estado) => ({ rev: t.rev, entradas: t.entradas.map((e) => ({ ...e })), pedido: pedido(t, estado), editados: [...(t.editados || new Map())], contactos: [...(t.contactos || new Map())], ...(t.ctx ? { ctx: t.ctx, ventana: t.ctxMax > 200000 ? 1000000 : 200000 } : {}), ...(t.costo > 0 ? { costo: Math.round(t.costo * 10000) / 10000, costoParcial: !!t.costoParcial } : {}) });
 
-module.exports = { palabras, tareaDe, tieneConversacion, MAX_ENTRADAS, INICIO_BYTES, detalle, resumenHerramienta, textoPrompt, nuevoTail, aplicar, aplicarTexto, leerNuevo, rutaTranscripto, pedido, vista, preguntasDe };
+module.exports = { tareasDe, palabras, tareaDe, tieneConversacion, MAX_ENTRADAS, INICIO_BYTES, detalle, resumenHerramienta, textoPrompt, nuevoTail, aplicar, aplicarTexto, leerNuevo, rutaTranscripto, pedido, vista, preguntasDe };

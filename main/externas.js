@@ -111,8 +111,8 @@ function leerSesiones(dir, { proc = '/proc', cache = new Map() } = {}) {
 
 // Sub-agents a Claude session launched (Agent tool): <projects>/<slug>/<session>/subagents/agent-<id>.{jsonl,meta.json}.
 // Running = meta without `finished` and the transcript written in the last 30 min (a killed session never writes `finished`);
-// a finished one stays 30 s so you see it end. cache = Map file → { mtime, m } (meta parsed only when it changed).
-const SUB_VIVO_MS = 30 * 60000, SUB_FIN_MS = 30000, MAX_SUB = 12;
+// a finished one stays 10 min (grey, with a check) so you see what it did. cache = Map file → { mtime, m } (meta parsed only when it changed).
+const SUB_VIVO_MS = 30 * 60000, SUB_FIN_MS = 10 * 60000, MAX_SUB = 12;
 function leerSubagentes(dir, { cache = new Map(), ahora = Date.now() } = {}) {
   let nombres;
   try { nombres = fs.readdirSync(dir).filter((n) => /^agent-[A-Za-z0-9_-]{1,100}\.meta\.json$/.test(n)); } catch { return []; }
@@ -278,7 +278,7 @@ function crearExternas({ dirClaude = process.env.PADDOCK_CLAUDE_DIR || process.e
       if (!w.ruta && ahora() - w.buscadoMs > Math.min(60000, 3000 * 2 ** w.fallos)) {
         w.buscadoMs = ahora(); w.ruta = T.rutaTranscripto(dirClaude, x.id, x.carpeta, w.fallos >= 2); if (!w.ruta) w.fallos++;
       }
-      if (w.ruta) { T.leerNuevo(w.t, w.ruta); if (!w.subCache) w.subCache = new Map(); x.subagentes = leerSubagentes(w.ruta.replace(/\.jsonl$/, '') + path.sep + 'subagents', { cache: w.subCache, ahora: ahora() }); }
+      if (w.ruta) { T.leerNuevo(w.t, w.ruta); if (!w.subCache) w.subCache = new Map(); x.subagentes = leerSubagentes(w.ruta.replace(/\.jsonl$/, '') + path.sep + 'subagents', { cache: w.subCache, ahora: ahora() }); x.tareas = T.tareasDe(w.t, Date.now()); }
     }
   }
   function emitirVistas() {

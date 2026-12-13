@@ -138,7 +138,7 @@ html.claro body.moviendo-vista :is(.pildora, .riel, .dock-apps, .banner-retomar,
 .ext-sub.fin { opacity: 0.55; }
 .ext-sub .es-cab { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .ext-sub .es-punto { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #E8C27A; animation: sub-late 1.6s ease-in-out infinite; }
-.ext-sub.fin .es-punto { background: var(--tx-3); animation: none; }
+.ext-sub.fin .es-punto { width: auto; height: auto; background: none; border-radius: 0; color: var(--tx-3); font: 700 10px/10px var(--sans); animation: none; }
 .ext-sub .es-tipo { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 600 10px/12px var(--mono); color: var(--tx-3); }
 .ext-sub .es-desc { flex: 1; min-height: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .ext-sub .es-pie { display: flex; justify-content: space-between; gap: 4px; font: 500 9.5px/12px var(--mono); color: var(--tx-3); white-space: nowrap; overflow: hidden; }
@@ -151,3 +151,6 @@ body.modo-foco .ext-sub .es-punto { animation: none; }
   color: var(--ambar); border: 1px solid var(--ambar); background: color-mix(in srgb, var(--ambar) 10%, transparent); }
 .insignia-atasco[hidden] { display: none; }
 
+/* Background shell tasks: smaller squares with a dashed edge, after the sub-agent squares. */
+.ext-sub.ext-tarea { border-style: dashed; }
+.sub-linea.tarea { stroke-dasharray: 2 4; }

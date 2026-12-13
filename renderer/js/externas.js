@@ -12,7 +12,7 @@ import { formatoUsd } from './uso-core.js';
 import { confirmar } from './dialogo.js';
 import { pedidoDe } from './missionmap.js';
 import { desdeEstado } from './prioridad-core.js';
-import { cableNube, nombreLibre, MIN, cajasSubs } from './geometria.js';
+import { cableNube, nombreLibre, MIN, cajasSubs, curva, SUB } from './geometria.js';
 import { puedeRetomar, recordarRetomada, heredar } from './retomar-core.js';
 import { etiquetaEstado, nuevasQueNecesitan, reconciliar, cajaParaTarjeta, estadoTarjeta, numeroTarjeta, elegirAlias, puedeRecibir, puedeEscribir, listaParaCola, esClic, saltaAlSoltar, idEfimero, renombrarPendientes, esAgente, GRACIA_MS } from './externas-core.js';
 
@@ -106,28 +106,36 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
   // Built again only when the list or the card size changes; the running times tick in the 1 s clock below.
   function pintarSubs(c) {
     const subs = !c.tipo && Array.isArray(c.subagentes) ? c.subagentes : [];
-    const firma = subs.map((x) => x.id + (x.fin ? '1' : '0')).join(',') + `|${c.caja.w}x${c.caja.h}`;
+    const tareas = !c.tipo && Array.isArray(c.tareas) ? c.tareas : [];   // background shell tasks: smaller squares after the sub-agents
+    const firma = [...subs, ...tareas].map((x) => x.id + (x.fin ? '1' : '0')).join(',') + `|${c.caja.w}x${c.caja.h}`;
     if (firma === c.subsFirma) return;
     c.subsFirma = firma;
-    if (!subs.length) { if (c.subsEl) { c.subsEl.remove(); c.subsEl = null; } return; }
+    if (!subs.length && !tareas.length) { if (c.subsEl) { c.subsEl.remove(); c.subsEl = null; } return; }
     if (!c.subsEl) {
       c.subsEl = h('div', { class: 'ext-subs', role: 'list', 'aria-label': S.externas.subagentes(0, 0) });
       c.el.append(c.subsEl);
     }
-    const cajas = cajasSubs(c.caja.w, c.caja.h, subs.length);
+    const cajas = cajasSubs(c.caja.w, c.caja.h, subs.length + tareas.length);
+    const m = 0;   // task squares are the same size as sub-agent ones (dashed edge)
     const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'ext-subs-lineas'); svg.setAttribute('aria-hidden', 'true');
-    for (const [i, x] of subs.entries()) {
-      const p = document.createElementNS(NS, 'path'); p.setAttribute('d', cajas[i].d); p.setAttribute('class', 'sub-linea' + (x.fin ? ' fin' : '')); svg.append(p);
-    }
+    const linea = (d, fin, extra = '') => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); p.setAttribute('class', 'sub-linea' + (fin ? ' fin' : '') + extra); svg.append(p); };
+    subs.forEach((x, i) => linea(cajas[i].d, x.fin));
+    tareas.forEach((x, j) => { const k = cajas[subs.length + j]; linea(curva({ x: c.caja.w, y: c.caja.h / 2 }, { x: k.x + m, y: k.y + SUB.lado / 2 }), x.fin, ' tarea'); });
     const vivos = subs.filter((x) => !x.fin).length;
     c.subsEl.setAttribute('aria-label', S.externas.subagentes(vivos, subs.length));
+    const tiempo = (x) => h('time', { class: 'es-t', 'data-desde': String(x.desde) }, x.fin ? S.externas.subListo : duracion(Date.now() - x.desde));
     c.subsEl.replaceChildren(svg, ...subs.map((x, i) => h('div', { class: 'ext-sub' + (x.fin ? ' fin' : ''), role: 'listitem',
       style: { transform: `translate(${cajas[i].x}px, ${cajas[i].y}px)` }, title: [x.desc, x.tipo, x.modelo].filter(Boolean).join(' · ') },
-      h('div', { class: 'es-cab' }, h('i', { class: 'es-punto', 'aria-hidden': 'true' }), h('span', { class: 'es-tipo' }, x.tipo || 'agent')),
+      h('div', { class: 'es-cab' }, h('i', { class: 'es-punto', 'aria-hidden': 'true' }, x.fin ? '✓' : ''), h('span', { class: 'es-tipo' }, x.tipo || 'agent')),
       h('div', { class: 'es-desc' }, x.desc),
-      h('div', { class: 'es-pie' }, x.modelo ? h('span', { class: 'es-mod' }, x.modelo) : '',
-        h('time', { class: 'es-t', 'data-desde': String(x.desde) }, x.fin ? S.externas.subListo : duracion(Date.now() - x.desde))))));
+      h('div', { class: 'es-pie' }, x.modelo ? h('span', { class: 'es-mod' }, x.modelo) : '', tiempo(x)))),
+    ...tareas.map((x, j) => { const k = cajas[subs.length + j]; return h('div', { class: 'ext-sub ext-tarea' + (x.fin ? ' fin' : '') + (x.mal ? ' mal' : ''), role: 'listitem',
+      style: { transform: `translate(${k.x + m}px, ${k.y + m}px)` }, title: x.desc },
+      h('div', { class: 'es-cab' }, h('i', { class: 'es-punto', 'aria-hidden': 'true' }, x.fin ? (x.mal ? '✗' : '✓') : ''), h('span', { class: 'es-tipo' }, 'task')),
+      h('div', { class: 'es-desc' }, x.desc),
+      h('div', { class: 'es-pie' }, tiempo(x))); }));
   }
+
 
   // One repaint per frame per card: several view events in a row draw once.
   function pintarVista(c) {
@@ -438,7 +446,7 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     const tipo = x.tipo || '';
     const ag = tipo === 'shell' ? { nombre: 'Shell', color: '#8C8279' } : tipo === 'app' ? { nombre: x.nombre || 'App', color: '#6E8FB8' } : (agentes() || []).find((a) => a.id === 'claude') || { nombre: 'Claude Code', color: '#D97757' };
     const nombre = tipo === 'shell' ? (x.titulo || 'Shell') : tipo === 'app' ? (x.nombre || 'App') : tipo ? 'Claude' : elegirAlias(guardada && guardada.nombre, [...usados(), ...tarjetas.filter((t) => !t.tipo).map((t) => t.nombre)]);
-    const c = { id: x.id, n: x.n, tipo, subagentes: x.subagentes || [], titulo: x.titulo || '', proyecto, nombre, tarea: x.tarea || '', puedeOrdenes: !!x.puedeOrdenes, carpeta: x.carpeta, estado: x.estado, necesita: x.necesita, desde: tipo ? x.desde : desdeEstado(null, x), ventana: x.ventana, espera: x.espera || '', confiar: !!x.confiar, enCola: '',
+    const c = { id: x.id, n: x.n, tipo, subagentes: x.subagentes || [], tareas: x.tareas || [], titulo: x.titulo || '', proyecto, nombre, tarea: x.tarea || '', puedeOrdenes: !!x.puedeOrdenes, carpeta: x.carpeta, estado: x.estado, necesita: x.necesita, desde: tipo ? x.desde : desdeEstado(null, x), ventana: x.ventana, espera: x.espera || '', confiar: !!x.confiar, enCola: '',
       fin: null, fijada: !!(guardada && guardada.fija && tipo), caja, espacio, antes: null, vistaAntes: null, total: false, vista: null, pegado: true, agente: ag, yendo: false };
     c.equipo = (guardada && guardada.equipo) || null;
     c.nombreHeredado = (guardada && guardada.nombre) || '';   // a starting card that took the place of a resumed one keeps its name   // team (group) this card belongs to, saved with the board
@@ -614,7 +622,7 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
       const c = porId(x.id);
       if (!c) continue;
       if (c.fin) { c.fin = null; c.el.classList.remove('terminada'); }   // the same session came back
-      Object.assign(c, { n: x.n, subagentes: x.subagentes || [], titulo: x.titulo || '', proyecto: x.proyecto || x.carpeta || c.proyecto, tarea: x.tarea || '', puedeOrdenes: !!x.puedeOrdenes, carpeta: x.carpeta, estado: x.estado, atascado: x.atascado === true, necesita: x.necesita, desde: x.tipo ? x.desde : desdeEstado(c, x), ventana: x.ventana, espera: x.espera || '' });
+      Object.assign(c, { n: x.n, subagentes: x.subagentes || [], tareas: x.tareas || [], titulo: x.titulo || '', proyecto: x.proyecto || x.carpeta || c.proyecto, tarea: x.tarea || '', puedeOrdenes: !!x.puedeOrdenes, carpeta: x.carpeta, estado: x.estado, atascado: x.atascado === true, necesita: x.necesita, desde: x.tipo ? x.desde : desdeEstado(c, x), ventana: x.ventana, espera: x.espera || '' });
       if (x.tipo === 'pendiente') { if (!x.confiar) c.confiando = false; c.confiar = !!x.confiar && !c.confiando; }
       pintarEstado(c); pintarSubs(c); if (c.tipo) pintarShell(c); else if (c.vista) { c.vista.pedido = c.vista.pedido && x.estado === 'necesita' ? c.vista.pedido : null; pintarVista(c); }
       vaciarCola(c);
