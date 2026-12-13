@@ -18,7 +18,7 @@ test('cache write is 1.25x input and cache read 0.1x', () => {
 test('costoFila sums the four token kinds per MTok', () => {
   // sonnet: 1M in = 3, 1M out = 15, 1M read = 0.3, 1M write = 3.75
   cerca(P.costoFila('sonnet', [1e6, 1e6, 1e6, 1e6]), 22.05);
-  cerca(P.costoFila('claude-opus-4', [1000, 500, 0, 0]), 0.005 + 0.0125);
+  cerca(P.costoFila('claude-opus-4-5', [1000, 500, 0, 0]), 0.005 + 0.0125);
 });
 test('unknown model or bad data gives no cost', () => {
   assert.strictEqual(P.costoFila('mystery', [1, 1, 1, 1]), null);
@@ -53,4 +53,15 @@ test('tokens.resumir adds USD per day and for the month', () => {
   const r = TK.resumir([{ sesion: 's', cwd: '', dias: { [dia]: { 'claude-haiku-4-5': [1e6, 0, 0, 0], mystery: [5, 5, 0, 0] } } }], { hoy, dias: 3 });
   cerca(r.dias[2].costo, 1); assert.strictEqual(r.dias[2].costoParcial, true);
   cerca(r.mes.costo, 1);
+});
+
+test('precioDe: price by generation, most specific pattern first', () => {
+  const par = (m) => { const p = P.precioDe(m); return p && [p.entrada, p.salida]; };
+  for (const m of ['claude-opus-4-0', 'claude-opus-4-1', 'claude-opus-4-1-20250805', 'claude-opus-4-20250514', 'claude-opus-4', 'claude-3-opus-20240229']) assert.deepStrictEqual(par(m), [15, 75], m);
+  for (const m of ['claude-opus-4-5', 'claude-opus-4-5-20251101', 'claude-opus-4-7', 'claude-opus-5', 'opus']) assert.deepStrictEqual(par(m), [5, 25], m);
+  assert.deepStrictEqual(par('claude-3-haiku-20240307'), [0.25, 1.25]);
+  assert.deepStrictEqual(par('claude-3-5-haiku-20241022'), [0.8, 4]);
+  assert.deepStrictEqual(par('claude-haiku-4-5-20251001'), [1, 5]);
+  assert.deepStrictEqual(par('claude-sonnet-4-5'), [3, 15]);
+  cerca(P.precioDe('claude-opus-4-1').escritura, 15 * 1.25);
 });

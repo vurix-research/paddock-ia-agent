@@ -5,6 +5,7 @@ import { S } from './strings.js';
 import { icono } from './iconos.js';
 import { textoPlano } from './md-core.js';
 import { bloques } from './md-core.js';
+import { ronda, puedeRepartir, deshacerAsignacion } from './kanban-reparto-core.js';
 import { nuevaTarjeta, nuevaColumna, buscarTarjeta, borrarTarjeta, borrarColumna, moverTarjeta, indiceDeSoltado, ordenDeTarjeta, PRIORIDADES, siguienteIdKanban } from './nodos-core.js';
 
 const UMBRAL = 5;
@@ -47,9 +48,11 @@ export function crearKanbanUi(ctx) {
   // ---------- one card ----------
   function tarjetaEl(n, col, t) {
     const T = S.nodos.tarjeta, plano = textoPlano(bloques(t.nota || ''));
-    const el = h('div', { class: 'k-tarjeta' + (t.prio ? ' p-' + t.prio : ''), 'data-t': String(t.id), 'data-col': String(col.id), tabindex: '-1' },
+    const R = S.reparto, r = t.reparto;
+    const el = h('div', { class: 'k-tarjeta' + (t.prio ? ' p-' + t.prio : '') + (r ? ' k-asignada' + (r.necesita ? ' k-necesita' : '') : ''), 'data-t': String(t.id), 'data-col': String(col.id), tabindex: '-1' },
       h('div', { class: 'k-titulo' }, t.titulo || T.sinTitulo),
       plano ? h('div', { class: 'k-nota' }, plano) : '',
+      r ? h('div', { class: 'k-agente', title: r.necesita ? R.necesitaTitulo(r.nombre) : R.conTitulo(r.nombre) }, h('i', { 'aria-hidden': 'true' }), h('span', {}, r.nombre), r.necesita ? h('em', {}, R.necesita) : '') : '',
       (t.prio || t.fecha) ? h('div', { class: 'k-chips' }, t.prio ? h('span', { class: 'k-chip prio ' + t.prio }, T.prioCorta[t.prio]) : '', t.fecha ? h('span', { class: 'k-chip fecha' }, t.fecha.slice(5)) : '') : '');
     el.addEventListener('dblclick', (e) => { e.stopPropagation(); dialogoTarjeta(n, t); });
     el.addEventListener('pointerdown', (e) => { if (e.button === 0) arrastrar(e, n, t, el); });
@@ -123,6 +126,16 @@ export function crearKanbanUi(ctx) {
       cabecera(n, icono('kanban', 13), tit), cols, h('div', { class: 'asa', title: S.nodos.redimensionar }));
     // the "+" of the header goes before the delete button
     el.querySelector('.n-cab .hueco').after(boton('mas', S.nodos.columnaNueva, () => { if (nuevaColumna(n, S.nodos.columnaOtra)) { refrescar(); ctx.guardar(); } else avisar(S.nodos.limite, 'mal'); }, 'k-mas'));
+    // Auto-assign switch (off by default): the board hands To do cards to free agents.
+    const auto = h('button', { class: 'n-btn k-auto', type: 'button', role: 'switch', on: { click: (e) => {
+      e.stopPropagation();
+      if (!n.autoasignar && !puedeRepartir(n)) return avisar(S.reparto.pocasColumnas, 'mal');
+      n.autoasignar = !n.autoasignar; if (!n.autoasignar) delete n.autoasignar;
+      pintarAuto(); ctx.guardar(); if (n.autoasignar) repartirYa();
+    } } }, icono('rayo', 12), h('span', {}, S.reparto.interruptor));
+    const pintarAuto = () => { auto.setAttribute('aria-checked', String(!!n.autoasignar)); auto.classList.toggle('on', !!n.autoasignar); auto.title = n.autoasignar ? S.reparto.activo : S.reparto.ayuda; auto.setAttribute('aria-label', S.reparto.interruptor); };
+    pintarAuto();
+    el.querySelector('.n-cab .hueco').after(auto);
     tit.addEventListener('dblclick', (e) => { e.stopPropagation(); editar(tit, n.titulo, { max: 60, aria: S.nodos.tituloKanban, alFin: (v) => { n.titulo = v.trim() || n.titulo; tit.textContent = n.titulo; ctx.guardar(); } }); });
     function refrescar() {
       cols.replaceChildren(...n.columnas.map((col) => {
@@ -139,5 +152,40 @@ export function crearKanbanUi(ctx) {
     refrescar();
     return { el, refrescar };
   }
-  return { montar, dialogoTarjeta };
+
+  // ---------- auto-assign ----------
+  // The page (app.js) calls repartir() when an agent changes state and on a timer; `agentes()` is a snapshot of the agents
+  // and `enviar(agente, texto)` delivers an order the same way the order bar does ('enviada' | 'en cola' | 'rechazada' | 'sin paddock-run').
+  const bloqueados = new Map();   // clave → ms until which a failed agent is skipped (no hot loop on a refused order)
+  let enMarcha = false, repartirYa = () => {}, fuente = null;
+  async function repartir(agentes, enviar) {
+    if (enMarcha) return; enMarcha = true;
+    try {
+      const kanbans = ctx.datos.filter((n) => n.tipo === 'kanban');
+      if (!kanbans.length) return;
+      const ahora = Date.now();
+      for (const [k, hasta] of bloqueados) if (hasta <= ahora) bloqueados.delete(k);
+      const { cambios, tareas } = ronda(kanbans, agentes.map((a) => (bloqueados.has(a.clave) ? { ...a, ocupado: true } : a)));
+      const tocados = new Set([...cambios.map((c) => c.k), ...tareas.map((x) => x.k)]);
+      for (const c of cambios) {
+        if (c.tipo === 'hecha') avisar(S.reparto.hecha(c.nombre, c.t.titulo || S.nodos.tarjeta.sinTitulo));
+        else if (c.tipo === 'devuelta') avisar(S.reparto.devuelta(c.nombre, c.t.titulo || S.nodos.tarjeta.sinTitulo), 'mal');
+      }
+      for (const k of tocados) ctx.refrescar(k);
+      if (tocados.size) ctx.guardar();
+      for (const x of tareas) {
+        let r = 'rechazada';
+        try { r = await enviar(x.agente, x.texto); } catch {}
+        if (r === 'rechazada' || r === 'sin paddock-run') {
+          bloqueados.set(x.agente.clave, Date.now() + 30000);
+          if (deshacer(x.k, x.t)) { ctx.refrescar(x.k); ctx.guardar(); }
+          avisar(S.nodos.rechazada(x.agente.nombre), 'mal');
+        } else avisar(S.reparto.asignada(x.agente.nombre, x.t.titulo || S.nodos.tarjeta.sinTitulo));
+      }
+    } finally { enMarcha = false; }
+  }
+  const deshacer = (k, t) => { const o = buscarTarjeta(k, t.id); if (!o || !t.reparto) return false; return deshacerAsignacion(k, t); };
+  // The driver given by app.js, so that switching a board on hands out cards at once.
+  function conectar(f) { fuente = f; repartirYa = () => { if (fuente) repartir(fuente.agentes(), fuente.enviar); }; }
+  return { montar, dialogoTarjeta, repartir, conectar };
 }

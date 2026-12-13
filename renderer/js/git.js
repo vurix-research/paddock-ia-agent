@@ -4,15 +4,19 @@
 // Nothing is committed or pushed without the user's confirmation. Not a repo → no chip.
 // A console in a linked worktree gets a red chip with its branch, and the panel adds Merge into <base> (checked first without touching
 // files), Open PR and Remove worktree; every repo gets "Worktree setup…" (ignored files to copy, setup command).
-import { h, corta } from './dom.js';
+import { h, corta, cadaSiVisible } from './dom.js';
 import { icono } from './iconos.js';
 import { S } from './strings.js';
 import { confirmar, pedir } from './dialogo.js';
 import { datosChip, archivosPanel, resultadoFusion } from './git-core.js';
+import { luzCi, leerCi, conocidoCi, suscribirCi, vigilarCi, refrescarTrasPush } from './ci.js';
+import { crearCheckpoints, tieneCheckpoints } from './checkpoints.js';
 
-export function crearGit({ consolas, home, intervalo = 30000, avisar = () => {}, alDiff = () => {} }) {
+export function crearGit({ consolas, home, intervalo = 30000, avisar = () => {}, alDiff = () => {}, alDiffCheckpoint = () => {} }) {
   let el = null, actual = null;      // open panel and its console
   const ocupado = new Set();
+  // Checkpoints per turn: the list opens from the panel; a restore refreshes the chip.
+  const cps = crearCheckpoints({ avisar, alDiff: alDiffCheckpoint, alCambio: (c) => actualizar(c) });
 
   function pintarChip(c) {
     const d = datosChip(c.git);
@@ -24,6 +28,7 @@ export function crearGit({ consolas, home, intervalo = 30000, avisar = () => {},
     c.gitEl.title = (d.worktree ? S.worktree.insigniaTitulo(d.rama, d.base) + '\n' : '') + S.git.chipTitulo(d.rama, d.archivos);
     c.gitEl.classList.toggle('sucio', d.archivos > 0);
     c.gitEl.classList.toggle('worktree', d.worktree);
+    const luz = luzCi(c.cwd); if (luz) c.gitEl.append(luz);   // CI light: last GitHub Actions run of the branch
   }
 
   async function actualizar(c) {
@@ -33,6 +38,7 @@ export function crearGit({ consolas, home, intervalo = 30000, avisar = () => {},
     ocupado.delete(c.id);
     if (consolas.porId(c.id) !== c) return;
     pintarChip(c);
+    if (c.git && !conocidoCi(c.cwd)) leerCi(c.cwd);
     if (el && actual === c) { c.git ? pintarPanel(c, null) : cerrar(); }
   }
 
@@ -55,6 +61,7 @@ export function crearGit({ consolas, home, intervalo = 30000, avisar = () => {},
     pintarPanel(c, { trabajando: true });
     let r; try { r = await window.paddock.git.accion(c.cwd, accion, mensaje); } catch (e) { r = { ok: false, salida: String(e && e.message || e) }; }
     if ((accion === 'commit' && r.ok || r.commitHecho) && el) { const m = el.querySelector('.git-msj'); if (m) m.value = ''; el.classList.remove('con-commit'); } // done: the message box goes away
+    if (r.ok && (accion === 'push' || accion === 'commit-push')) refrescarTrasPush(c.cwd);   // CI light: look at the new run now
     await actualizar(c);
     if (el && actual === c) pintarPanel(c, r);
     return r;
@@ -137,6 +144,7 @@ export function crearGit({ consolas, home, intervalo = 30000, avisar = () => {},
         h('div', { class: 'git-acciones git-wt-acciones' }, acc(S.diff.revisar, () => { cerrar(); alDiff(c); }), acc(S.worktree.fusionar(g.worktree.base), () => revisarFusion(c)), acc(S.worktree.pr, () => abrirPR(c)), acc(S.worktree.quitar, () => quitar(c)))] : []),
       salida ? h('pre', { class: 'git-salida' + (salida.trabajando ? ' trabajando' : salida.ok ? '' : ' mal'), 'aria-live': 'polite' }, salida.trabajando ? (salida.texto || S.git.trabajando) : salida.salida) : '',
       salida && salida.fusionable ? h('div', { class: 'git-acciones' }, acc(S.worktree.fusionarSi(g.worktree ? g.worktree.base : ''), () => fusionar(c), 'prim')) : '',
+      ...(tieneCheckpoints(c) ? [h('button', { class: 'boton chico fantasma git-wt-ajustes', disabled: bloqueado, on: { click: () => { cerrar(); cps.abrir(c); } } }, S.checkpoints.abrir)] : []),
       h('button', { class: 'boton chico fantasma git-wt-ajustes', disabled: bloqueado, on: { click: () => ajustesWorktree(c) } }, S.worktree.ajustes));
     posicionar(c.gitEl);
   }
@@ -153,11 +161,19 @@ export function crearGit({ consolas, home, intervalo = 30000, avisar = () => {},
     addEventListener('pointerdown', fuera, true); addEventListener('keydown', tecla, true);
   }
 
+  // CI light: repaint the chips of a folder when its state arrives; keep the on-screen repos fresh (every 2 min, see ci.js)
+  const quitarOyente = suscribirCi((cwd) => { for (const c of consolas.lista()) if (c.cwd === cwd && c.git) pintarChip(c); });
+  const quitarCi = vigilarCi(() => consolas.lista().filter((c) => c.git && consolas.visible(c)).map((c) => c.cwd));
   // every 30 s while a console works; also when it becomes Ready (alEstado)
-  const reloj = setInterval(() => { for (const c of consolas.lista()) if (c.estado === 'trabajando' && consolas.visible(c)) actualizar(c); }, intervalo);
+  const reloj = cadaSiVisible(intervalo, () => { for (const c of consolas.lista()) if (c.estado === 'trabajando' && consolas.visible(c)) actualizar(c); });
   return {
-    abrir, cerrar, actualizar, destruir: () => clearInterval(reloj),
-    alEstado: (c, e) => { if (e === 'listo') actualizar(c); },
+    abrir, cerrar, actualizar, destruir: () => { reloj(); quitarCi(); quitarOyente(); },
+    // Ready after working = the agent finished a turn: refresh the chip and take a checkpoint (main skips it when nothing changed).
+    alEstado: (c, e, antes) => {
+      if (e === 'listo') actualizar(c);
+      if (e === 'listo' && antes === 'trabajando' && tieneCheckpoints(c)) window.paddock.checkpoint.guardar(c.cwd, c.id).catch(() => {});
+    },
+    checkpoints: cps,
     get abierto() { return !!el; }, get consola() { return actual; },
   };
 }

@@ -1,19 +1,24 @@
 // Worktree diff review: a board-sized overlay with the files the worktree's branch changed (left) and one file's unified diff (right).
 // Nothing is stored. Everything is drawn with h() and text nodes (a diff is repo content: never innerHTML). Merge, Open PR and Remove reuse
 // the worktree calls of the git panel (each confirms natively in the main process); "Send feedback" types a note into the agent.
-import { h } from './dom.js';
+import { h, cadaSiVisible } from './dom.js';
 import { icono } from './iconos.js';
 import { S } from './strings.js';
 import { parsearUnificado, resumen } from './diff-core.js';
 import { resultadoFusion } from './git-core.js';
+import { horaCheckpoint } from './checkpoints.js';
 
 export function crearDiff({ consolas, externas, avisar = () => {}, confirmar }) {
-  let velo = null, c = null, modo = 'commits', lista = null, elegido = '', seq = 0, vigia = null;
-  const api = () => window.paddock.worktree;
+  let velo = null, c = null, modo = 'commits', lista = null, elegido = '', seq = 0, vigia = null, cp = null;
+  // Checkpoint mode (from the checkpoints list): the same viewer shows one snapshot against the files now. Read-only: no merge, PR or feedback.
+  const api = () => (cp ? {
+    diff: (cwd) => window.paddock.checkpoint.diff(cwd, c.id, cp.sha).then((r) => (r && r.ok ? { ...r, rama: S.checkpoints.diffRama(horaCheckpoint(cp.ms)), base: S.checkpoints.diffBase } : r)),
+    diffArchivo: (cwd, m, ruta) => window.paddock.checkpoint.diffArchivo(cwd, c.id, cp.sha, ruta),
+  } : window.paddock.worktree);
 
   function cerrar() {
     if (!velo) return;
-    const v = velo; velo = null; c = null; lista = null; seq++; clearInterval(vigia); v.remove();
+    const v = velo; velo = null; c = null; cp = null; lista = null; seq++; if (vigia) vigia(); vigia = null; v.remove();
     removeEventListener('keydown', tecla, true);
   }
   const tecla = (e) => {
@@ -103,22 +108,22 @@ export function crearDiff({ consolas, externas, avisar = () => {}, confirmar }) 
     avisar(r === 'en cola' ? S.diff.enCola(k.nombre) : S.diff.enviada(k.nombre));
   }
 
-  function abrir(consola) {
+  function abrir(consola, opciones = {}) {
     cerrar();
     if (!consola || !consola.cwd) return;
-    c = consola; modo = 'commits';
+    c = consola; modo = 'commits'; cp = opciones && opciones.checkpoint ? opciones.checkpoint : null;
     const campo = h('textarea', { class: 'diff-msj', rows: '2', placeholder: S.diff.feedbackPh, maxlength: '2000', spellcheck: 'false', 'aria-label': S.diff.feedbackPh });
     campo.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); enviar(campo); } });
     const base = (consola.git && consola.git.worktree && consola.git.worktree.base) || '';
     velo = h('div', { class: 'velo-diff', role: 'dialog', 'aria-modal': 'true', 'aria-label': S.diff.panel },
       h('div', { class: 'diff-caja' },
         h('div', { class: 'diff-cab' }, icono('rama', 14), h('div', { class: 'diff-titulo' }),
-          h('span', { class: 'diff-modo' }, ...[['commits', S.diff.modoCommits], ['todo', S.diff.modoTodo]].map(([m, t]) => h('button', { class: 'boton chico', 'data-modo': m, on: { click: () => { if (modo !== m) { modo = m; cargar(); } } } }, t))),
+          h('span', { class: 'diff-modo', hidden: !!cp }, ...[['commits', S.diff.modoCommits], ['todo', S.diff.modoTodo]].map(([m, t]) => h('button', { class: 'boton chico', 'data-modo': m, on: { click: () => { if (modo !== m) { modo = m; cargar(); } } } }, t))),
           h('button', { class: 'boton chico fantasma', title: S.diff.cerrar, 'aria-label': S.diff.cerrar, on: { click: cerrar } }, icono('cerrar', 14))),
         h('div', { class: 'diff-aviso', hidden: true }),
         h('div', { class: 'diff-cuerpo' }, h('div', { class: 'diff-lista' }), h('div', { class: 'diff-codigo' })),
         h('div', { class: 'diff-estado', hidden: true, 'aria-live': 'polite' }),
-        h('div', { class: 'diff-pie' }, campo,
+        h('div', { class: 'diff-pie', hidden: !!cp }, campo,
           h('div', { class: 'diff-acciones' },
             h('button', { class: 'boton chico', on: { click: () => enviar(campo) } }, S.diff.enviar),
             h('span', { class: 'hueco' }),
@@ -128,7 +133,7 @@ export function crearDiff({ consolas, externas, avisar = () => {}, confirmar }) 
     velo.addEventListener('pointerdown', (e) => { if (e.target === velo) cerrar(); });
     document.body.append(velo);
     addEventListener('keydown', tecla, true);
-    vigia = setInterval(() => { if (c && consolas.porId(c.id) !== c && !(externas.vivas && externas.vivas().includes(c))) cerrar(); }, 1000);
+    vigia = cadaSiVisible(1000, () => { if (c && consolas.porId(c.id) !== c && !(externas.vivas && externas.vivas().includes(c))) cerrar(); });
     pintarCabecera(); cargar();
   }
   return { abrir, cerrar, get abierto() { return !!velo; }, get consola() { return c; } };

@@ -25,7 +25,7 @@ export function crearHilos({ cables, consolas, obsidian, paresProyecto = () => [
   const pares = new Map();  // `${a}|${b}` → { g, base, ida, vuelta } (terminals working on the same note)
   const repos = new Map();  // same shape: consoles with a Claude session in the same git repo (teal)
   let parRepo = [];         // [[idA, idB]] from repos-core.analizar
-  let raf = 0;
+  let raf = 0, ultimoEnc = null;   // ultimoEnc: key of the note set last sent to obsidian.encender (null = must send again)
 
   function notasDe(c) {
     const titulos = new Set();
@@ -43,11 +43,16 @@ export function crearHilos({ cables, consolas, obsidian, paresProyecto = () => [
       if (!u || ahora - u.t > CADA_MS) usos.set(c.id, { notas: notasDe(c), t: ahora });
     }
     for (const id of [...usos.keys()]) if (!vivos.has(id)) usos.delete(id);
-    obsidian.encender(new Set([...usos.values()].flatMap((u) => u.notas)));
+    // Rewriting the cloud's highlight attribute is expensive: only when the set of lit notes really changed.
+    const enc = new Set([...usos.values()].flatMap((u) => u.notas)), key = [...enc].sort((a, b) => a - b).join(',');
+    if (key !== ultimoEnc) { ultimoEnc = key; obsidian.encender(enc); }
   }
+  // Drawing is demand-driven (no permanent rAF): something moved (pointer, wheel, resize), the cloud drew a frame (its notes
+  // rotate), or the 4 Hz tick below. Many requests in a frame collapse into one draw.
+  function marcar() { if (!raf && !document.hidden) raf = requestAnimationFrame(dibujar); }
   function dibujar() {
     raf = 0;
-    refrescarUsos();
+    if (document.hidden) return;
     const vivos = new Set();
     for (const c of consolas.lista()) {
       const u = usos.get(c.id); if (!u || !consolas.visible(c)) continue;
@@ -99,7 +104,6 @@ export function crearHilos({ cables, consolas, obsidian, paresProyecto = () => [
       if (el.txt) el.rotulo({ x: (c.a.x + c.b.x) / 2, y: (c.a.y + c.b.y) / 2 }, p.choque.length > 1 ? S.repo.choqueVarios(p.choque) : S.repo.choque(p.choque[0]));
     }
     for (const [k, el] of repos) if (!juntosRepo.has(k)) { el.g.remove(); repos.delete(k); }
-    raf = requestAnimationFrame(dibujar);
   }
   // One line = a group of stacked paths sharing the same d: the base, then spark layers (pathLength 100 for the dash math).
   function trazo(clases, conRotulo = false) {
@@ -121,8 +125,16 @@ export function crearHilos({ cables, consolas, obsidian, paresProyecto = () => [
     };
     return { g, txt, rotulo, d: (d) => { if (d === ultimo) return; ultimo = d; for (const p of ps) p.setAttribute('d', d); } };
   }
-  raf = requestAnimationFrame(dibujar);
-  return { repos: (p) => { parRepo = p || []; }, mismoRepo: () => repos.size, choques: () => [...repos.keys()].filter((k) => k.startsWith('!')).length, pares: () => pares.size, cuantos: () => trazos.size, usos: () => new Map([...usos].map(([k, v]) => [k, v.notas])), cableNube };
+  for (const ev of ['pointermove', 'pointerdown', 'pointerup', 'wheel', 'keydown']) document.addEventListener(ev, marcar, { capture: true, passive: true });
+  addEventListener('resize', marcar);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refrescarUsos(); marcar(); } });
+  // The cloud rotates, so its notes move on screen only when it renders a frame: draw right after it (same rate as the cloud).
+  document.addEventListener('paddock:nube-cuadro', () => { if (!document.hidden) { if (raf) { cancelAnimationFrame(raf); raf = 0; } dibujar(); } });
+  // The vault changed: note indices and highlights are stale.
+  document.addEventListener('paddock:nube-poner', () => { usos.clear(); ultimoEnc = null; marcar(); });
+  setInterval(() => { if (document.hidden) return; refrescarUsos(); marcar(); }, 250);   // 4 Hz: new/closed consoles, outside cards, repo pairs
+  marcar();
+  return { repos: (p) => { parRepo = p || []; marcar(); }, mismoRepo: () => repos.size, choques: () => [...repos.keys()].filter((k) => k.startsWith('!')).length, pares: () => pares.size, cuantos: () => trazos.size, usos: () => new Map([...usos].map(([k, v]) => [k, v.notas])), cableNube };
 }
 
 // Port dots: a filled dot where a line meets a card, with a thin cut in the background color so it sits on the border.

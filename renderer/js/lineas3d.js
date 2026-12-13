@@ -78,7 +78,7 @@ const PF = /* glsl */ `${GLSL_FUEGO} uniform vec3 tinte; uniform float usaTinte,
     vec3 col = mix(base*.9, usaTinte > .5 ? mix(tinte, vec3(1.), .6) : fuego(3.1), esf*esf) * (.55 + .8*esf);
     gl_FragColor = vec4((col*disco + base*halo) * brillo * (1. + vl), 1.); }`;
 
-export function crearLineas3d({ quieto }) {
+export function crearLineas3d({ quieto, alCambio = () => {} }) {
   const escena = new THREE.Scene(), camara = new THREE.Camera();   // the shaders place vertices in clip space themselves
   const uVista = { value: new THREE.Vector3(0, 0, 1) }, uRes = { value: new THREE.Vector2(1, 1) }, uT = { value: 0 };
   const lineas = new Map();   // path → { d, cl, mesh, punto }
@@ -137,8 +137,10 @@ export function crearLineas3d({ quieto }) {
       if (!l || l.d !== d || l.cl !== cl) construir(path, d, cl);
     }
     for (const p of [...lineas.keys()]) if (!vivos.has(p)) quitar(p);
+    ultN = -1;   // new meshes carry default uniforms: force the next actualizar to set them
+    alCambio();   // the owner (the cloud) may be idle: tell it there is something new to draw
   }
-  let pendiente = false;
+  let pendiente = false, ultAmp = -1, ultZ = -1, ultN = -1;
   const pedirSync = () => { if (!pendiente) { pendiente = true; requestAnimationFrame(sincronizar); } };
   if (svg) {
     svg.classList.add('gl');
@@ -152,6 +154,8 @@ export function crearLineas3d({ quieto }) {
     actualizar(ox, oy, z, ancho, alto, t) {
       uVista.value.set(ox, oy, z); uRes.value.set(ancho, alto); uT.value = quieto ? 6 : t;
       const amp = Math.min(8, Math.max(3.5, 6.5 * z));   // bundle stays readable at any zoom, never a hairline, never a tube
+      if (amp === ultAmp && z === ultZ && lineas.size === ultN) return;   // uniforms already hold these values
+      ultAmp = amp; ultZ = z; ultN = lineas.size;
       for (const l of lineas.values()) { l.mesh.material.uniforms.amp.value = amp * l.E.a; l.punto.material.uniforms.tam.value = Math.min(14, Math.max(8, 11 * z)); }
     },
   };

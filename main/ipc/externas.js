@@ -8,6 +8,7 @@ const { sinEscritorio } = require('../escritorio');
 const BQ = require('../busqueda');
 const path = require('path');
 const os = require('os');
+const UUID_SESION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function registrar(ctx) {
   const { manejar, datos, carpetaValida, textoMemoria, sesionResumible, raicesBusqueda, revisorAtasco, BIN, resumenes, hypr, hyprDirecto, externas, zoom, manejadorExternas, appsMain } = ctx;
@@ -54,6 +55,21 @@ function registrar(ctx) {
     // The new Claude opens in the background (the terminal is launched with `silent`: nothing takes the focus). Look for it soon and often so
     // its card (a pending one first, from the paddock-run socket) shows up right away.
     if (r.ok) { try { A.sumarReciente(datos(), carpeta); } catch {} for (const ms of [250, 700, 1400, 2500, 4500, 8000]) setTimeout(() => externas.tick({ forzar: true }).catch(() => {}), ms); }
+    return r.ok ? { ok: true, ws: r.ws } : { ok: false, motivo: r.motivo, error: r.error };
+  });
+  // "Resume" on an ended Claude card: `claude --resume <sessionId>` in a new background terminal, the same way as a new agent (T key).
+  manejar('externas:retomar', async (sessionId, cwd) => {
+    if (typeof sessionId !== 'string' || !UUID_SESION.test(sessionId)) return { ok: false, motivo: 'error', error: 'That is not a session id.' };
+    if (!carpetaValida(cwd)) return { ok: false, motivo: 'error', error: 'The folder of this session does not exist any more.' };
+    const ag = G.leerAgentes(datos()).find((a) => a.id === 'claude');
+    if (!ag) return { ok: false, motivo: 'error', error: 'The Claude Code agent does not exist.' };
+    const archivo = G.buscarComando(ag.comando, ctx.pathTexto);
+    if (!archivo) return { ok: false, motivo: 'error', error: `${ag.nombre}: "${ag.comando}" is not installed or not in the PATH.` };
+    const aj = A.leerAjustes(datos());
+    const args = [...ag.args.map((x) => G.expandir(x)), '--resume', sessionId];
+    const r = await abrirFuera({ hypr: hyprDirecto, terminal: aj.terminal, espacio: aj.espacioAgentes, carpeta: cwd, comando: archivo, args,
+      paddockRun: path.join(BIN, 'paddock-run'), lista: externas.lista(), buscar: (c) => G.buscarComando(c, ctx.pathTexto) });
+    if (r.ok) for (const ms of [250, 700, 1400, 2500, 4500, 8000]) setTimeout(() => externas.tick({ forzar: true }).catch(() => {}), ms);
     return r.ok ? { ok: true, ws: r.ws } : { ok: false, motivo: r.motivo, error: r.error };
   });
 }

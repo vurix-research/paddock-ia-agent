@@ -47,6 +47,21 @@ function hijosPorPid(proc = '/proc') {
   return m;
 }
 
+// Is Paddock's window out of sight (hidden, minimized) or unfocused for a long while? Then the pollers can slow down.
+// Asks Electron lazily: outside Electron (tests) it answers false. `ahora` and `ventanas` can be faked.
+let sinFocoDesde = 0;
+function ventanaLenta({ ahora = Date.now, ventanas = null, sinFocoMs = 60000 } = {}) {
+  let ws = null;
+  try { ws = ventanas ? ventanas() : require('electron').BrowserWindow.getAllWindows(); } catch { return false; }
+  if (!Array.isArray(ws) || !ws.length) return false;
+  const vivas = ws.filter((w) => w && !w.isDestroyed());
+  if (!vivas.length) return false;
+  if (!vivas.some((w) => w.isVisible() && !w.isMinimized())) return true;
+  if (vivas.some((w) => w.isFocused())) { sinFocoDesde = 0; return false; }
+  if (!sinFocoDesde) sinFocoDesde = ahora();
+  return ahora() - sinFocoDesde > sinFocoMs;
+}
+
 // The current folder of the shell inside a terminal window: /proc/<shell pid>/cwd. The shell is the first child of the window process
 // (some terminals fork a server first: then it is the first descendant that has a readable cwd). null when it cannot be read.
 function carpetaDeShell(pidVentana, hijos, proc = '/proc') {
@@ -94,4 +109,4 @@ function armarShells(clientes, lista, { clases = CLASES_TERMINAL, carpetaDe = ()
   return salida.map((x, i) => ({ ...x, n: desde + i }));
 }
 
-module.exports = { CLASES_TERMINAL, limpiarClases, esTerminal, hijosPorPid, carpetaDeShell, proyectoDe, armarShells };
+module.exports = { CLASES_TERMINAL, limpiarClases, esTerminal, hijosPorPid, ventanaLenta, carpetaDeShell, proyectoDe, armarShells };

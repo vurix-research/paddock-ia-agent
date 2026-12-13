@@ -1,6 +1,7 @@
 // Consoles with a Claude session in the same git repo (main/coord.js): a teal line between each pair and an "N in repo" badge in the header.
 import { analizar as analizarRepos } from './repos-core.js';
 import { S } from './strings.js';
+import { cadaSiVisible } from './dom.js';
 
 export function iniciarRepos({ consolas, hilos }) {
   let reposActivos = [];
@@ -19,6 +20,6 @@ export function iniciarRepos({ consolas, hilos }) {
     const nuevos = (l) => { reposActivos = Array.isArray(l) ? l : []; pintarRepos(); };
     window.paddock.coord.alCambiar(nuevos);
     window.paddock.coord.leer().then(nuevos).catch(() => {});
-    setInterval(() => { if (!document.hidden) pintarRepos(); }, 2000);   // consoles opened or closed since the last event
+    cadaSiVisible(2000, pintarRepos);   // consoles opened or closed since the last event
   }
 }

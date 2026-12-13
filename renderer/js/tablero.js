@@ -13,7 +13,25 @@ export function crearTablero({ tablero, mundo, pct, alVista, puedeRueda, lazo })
   const vista = { x: 0, y: 0, z: 0.8 };
   const limitar = (z) => Math.max(Z_MIN, Math.min(Z_MAX, z));
 
+  // Gesture state: while the view changes, body.moviendo-vista (CSS pauses cable animations and drops blurs) and will-change on
+  // the world are on; both are removed 150 ms after the last change.
+  let gestoActivo = false, ultimoGesto = 0, relojGesto = 0, rafAplicar = 0;
+  function marcarGesto() {
+    ultimoGesto = performance.now();
+    if (gestoActivo) return;
+    gestoActivo = true; document.body.classList.add('moviendo-vista'); mundo.style.willChange = 'transform';
+    const revisar = () => {
+      const resto = 150 - (performance.now() - ultimoGesto);
+      if (resto > 8) { relojGesto = setTimeout(revisar, resto); return; }
+      gestoActivo = false; document.body.classList.remove('moviendo-vista'); mundo.style.willChange = '';
+    };
+    relojGesto = setTimeout(revisar, 150);
+  }
+  // Wheel / pointer events can come faster than the screen refreshes: the state (vista) updates at once, the DOM once per frame.
+  function aplicarEnCuadro() { if (!rafAplicar) rafAplicar = requestAnimationFrame(() => { rafAplicar = 0; aplicar(); }); }
   function aplicar() {
+    if (rafAplicar) { cancelAnimationFrame(rafAplicar); rafAplicar = 0; }
+    marcarGesto();
     const W = tablero.clientWidth, H = tablero.clientHeight, ox = W / 2 + vista.x, oy = H / 2 + vista.y;
     mundo.style.transform = `translate(${ox}px, ${oy}px) scale(${vista.z})`;
     mundo.style.setProperty('--z', String(vista.z));   // lets world labels keep a readable size when zoomed out
@@ -32,9 +50,9 @@ export function crearTablero({ tablero, mundo, pct, alVista, puedeRueda, lazo })
   function centroMundo() { return { x: -vista.x / vista.z, y: ((ARRIBA - ABAJO) / 2 - vista.y) / vista.z }; }
 
   // Zoom that keeps the screen point (cx, cy) fixed, measured from the board center.
-  function zoomEn(cx, cy, z) {
+  function zoomEn(cx, cy, z, enCuadro = false) {
     const wx = (cx - vista.x) / vista.z, wy = (cy - vista.y) / vista.z;
-    vista.z = limitar(z); vista.x = cx - wx * vista.z; vista.y = cy - wy * vista.z; aplicar();
+    vista.z = limitar(z); vista.x = cx - wx * vista.z; vista.y = cy - wy * vista.z; enCuadro ? aplicarEnCuadro() : aplicar();
   }
   let animando = 0;
   function animarA(dest, ms = 200) {
@@ -88,11 +106,11 @@ export function crearTablero({ tablero, mundo, pct, alVista, puedeRueda, lazo })
     e.preventDefault(); e.stopPropagation();
     cancelAnimationFrame(animando);
     const [cx, cy] = desdeCentro(e.clientX, e.clientY), ahora = performance.now();
-    if (e.ctrlKey) return zoomEn(cx, cy, vista.z * Math.exp(-e.deltaY * 0.01));
+    if (e.ctrlKey) return zoomEn(cx, cy, vista.z * Math.exp(-e.deltaY * 0.01), true);
     const touchpad = e.deltaMode === 0 && (e.deltaX !== 0 || !Number.isInteger(e.deltaY) || Math.abs(e.deltaY) < 40 || ahora - ultimoTouchpad < 200);
-    if (touchpad) { ultimoTouchpad = ahora; vista.x -= e.deltaX; vista.y -= e.deltaY; aplicar(); return; }
+    if (touchpad) { ultimoTouchpad = ahora; vista.x -= e.deltaX; vista.y -= e.deltaY; aplicarEnCuadro(); return; }
     const d = Math.min(240, Math.abs(e.deltaY) * (e.deltaMode ? 40 : 1));
-    zoomEn(cx, cy, vista.z * Math.exp(-Math.sign(e.deltaY) * d * 0.0018));
+    zoomEn(cx, cy, vista.z * Math.exp(-Math.sign(e.deltaY) * d * 0.0018), true);
   }, { passive: false, capture: true });
 
   // Touchscreen: two fingers pinch (zoom) and drag at once.
@@ -109,7 +127,7 @@ export function crearTablero({ tablero, mundo, pct, alVista, puedeRueda, lazo })
     if (!pellizco || toques.size < 2) return;
     const c = medio(), [x0, y0] = desdeCentro(pellizco.x, pellizco.y), [x1, y1] = desdeCentro(c.x, c.y);
     const wx = (x0 - pellizco.vx) / pellizco.z, wy = (y0 - pellizco.vy) / pellizco.z;
-    vista.z = limitar(pellizco.z * (c.d / pellizco.d)); vista.x = x1 - wx * vista.z; vista.y = y1 - wy * vista.z; aplicar();
+    vista.z = limitar(pellizco.z * (c.d / pellizco.d)); vista.x = x1 - wx * vista.z; vista.y = y1 - wy * vista.z; aplicarEnCuadro();
   }, true);
   const finToque = (e) => { toques.delete(e.pointerId); if (toques.size < 2 && pellizco) { pellizco = null; tablero.classList.remove('paneando'); } };
   addEventListener('pointerup', finToque, true); addEventListener('pointercancel', finToque, true);
@@ -127,7 +145,7 @@ export function crearTablero({ tablero, mundo, pct, alVista, puedeRueda, lazo })
     const mover = (m) => {
       if (m.pointerId !== e.pointerId) return;
       if (pellizco) { Object.assign(ini, { x: m.clientX, y: m.clientY, vx: vista.x, vy: vista.y }); return; }
-      vista.x = ini.vx + m.clientX - ini.x; vista.y = ini.vy + m.clientY - ini.y; aplicar();
+      vista.x = ini.vx + m.clientX - ini.x; vista.y = ini.vy + m.clientY - ini.y; aplicarEnCuadro();
     };
     const soltar = (u) => {
       if (u.pointerId !== e.pointerId) return;

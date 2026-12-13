@@ -6,7 +6,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { escribirJson } = require('./ajustes');
 
-const EVENTOS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'SessionStart', 'SessionEnd'];
+const EVENTOS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'StopFailure', 'Interrupt', 'SessionStart', 'SessionEnd'];
 const CON_MATCHER = new Set(['PreToolUse', 'PostToolUse']);
 // Verbs of the `paddock` CLI (paddock-cli.js ALIAS, Spanish and English): the only commands that may leave Claude's Bash sandbox.
 const VERBOS_CLI = ['list', 'lista', 'ls', 'send', 'enviar', 'read', 'leer', 'create', 'crear', 'wait', 'esperar', 'dictate', 'dictar',

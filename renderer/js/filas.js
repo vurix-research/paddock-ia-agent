@@ -1,6 +1,6 @@
 // Prompt queues (UI side): the "Queue · n" badge in the header of a console or outside card, and the "Prompt queue…" dialog.
 // The engine is in filas-core.js; the page ticks it every second. A target is { tipo: 'consola'|'externa', id }.
-import { h } from './dom.js';
+import { h, cadaSiVisible } from './dom.js';
 import { S } from './strings.js';
 import { icono } from './iconos.js';
 import { crearFilas as crearMotorFilas, MAX_TEXTO } from './filas-core.js';
@@ -45,7 +45,8 @@ export function crearFilasUi({ consolas, externas, loopDe = () => null, avisar, 
       else if (ev.tipo === 'enviada') avisar(S.filas.enviada(n), '', 2000);
     },
   });
-  setInterval(() => { motor.tick(); pintarInsignias(); }, 1000);
+  setInterval(() => motor.tick(), 1000);   // the queue engine keeps running with the window hidden; only the badges wait for it to be seen
+  cadaSiVisible(1000, pintarInsignias);
 
   // ---------- header badge ----------
   const estadoDe = (q, d) => (q.pausada ? 'pausada' : esperaLoop(d) ? 'espera' : 'activa');

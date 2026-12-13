@@ -24,6 +24,15 @@ test('hooks: cada evento de Claude Code da su estado', () => {
   assert.strictEqual(est('SessionEnd'), null);
 });
 
+test('hooks: StopFailure vuelve a Listo; SessionStart por compact no cambia el estado', () => {
+  const est = (ev, extra = {}) => leerEvento({ hook_event_name: ev, session_id: 'abc', ...extra }).estado;
+  assert.strictEqual(est('StopFailure', { error: 'rate_limit' }), 'listo');
+  for (const source of ['startup', 'resume', 'clear']) assert.strictEqual(est('SessionStart', { source }), 'listo', source);
+  assert.strictEqual(est('SessionStart', { source: 'compact' }), null);
+  assert.strictEqual(est('SessionStart'), 'listo');   // no source (older Claude Code)
+  assert.ok(H.generarSettings({ exe: 'x', script: 'y', plataforma: 'linux' }).hooks.StopFailure);
+});
+
 test('hooks: Notification guarda el texto del mensaje y el session_id', () => {
   const e = leerEvento({ hook_event_name: 'Notification', message: '  Claude needs\nyour permission  ', session_id: 'sesion-1' });
   assert.strictEqual(e.mensaje, 'Claude needs your permission');

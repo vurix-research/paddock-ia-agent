@@ -14,13 +14,17 @@ export function crearRelay({ cables, consolas, texto = 'RELAY' }) {
     for (const [k, l] of lineas) {
       if (l.hasta && ahora > l.hasta || !consolas.porId(l.origen.id) || !consolas.porId(l.destino.id)) { quitarLinea(k); continue; }
       const visible = consolas.visible(l.origen) && consolas.visible(l.destino);
-      l.p.setAttribute('class', 'cable-relay' + (visible ? '' : ' oculta'));
-      l.g.setAttribute('class', 'relay-rotulo' + (visible ? '' : ' oculta'));
+      // Write attributes only when they change: each write is a DOM mutation (style recalc + the cloud's MutationObserver).
+      if (l.visible !== visible) {
+        l.visible = visible;
+        l.p.setAttribute('class', 'cable-relay' + (visible ? '' : ' oculta'));
+        l.g.setAttribute('class', 'relay-rotulo' + (visible ? '' : ' oculta'));
+      }
       if (!visible) continue;
       const { d, a, b } = cableEntre(l.origen.caja, l.destino.caja);
-      l.p.setAttribute('d', d);
-      const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
-      l.g.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
+      if (d !== l.d) { l.d = d; l.p.setAttribute('d', d); }
+      const tr = `translate(${((a.x + b.x) / 2).toFixed(1)} ${((a.y + b.y) / 2).toFixed(1)})`;
+      if (tr !== l.tr) { l.tr = tr; l.g.setAttribute('transform', tr); }
     }
     if (lineas.size) raf = requestAnimationFrame(dibujar);
   }
@@ -36,7 +40,7 @@ export function crearRelay({ cables, consolas, texto = 'RELAY' }) {
       t.textContent = texto; t.setAttribute('text-anchor', 'middle'); t.setAttribute('y', '3.5');
       rect.setAttribute('x', '-26'); rect.setAttribute('y', '-8'); rect.setAttribute('width', '52'); rect.setAttribute('height', '16');
       g.append(rect, t); cables.append(p, g);
-      l = { p, g, origen, destino }; lineas.set(k, l);
+      l = { p, g, origen, destino, visible: null, d: '', tr: '' }; lineas.set(k, l);
     }
     l.hasta = ms ? performance.now() + ms : 0;
     if (!raf) raf = requestAnimationFrame(dibujar);

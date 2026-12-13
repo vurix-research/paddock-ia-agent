@@ -144,10 +144,12 @@ export function crearMotor({ io, ahora = Date.now, alCambiar = () => {}, alEvent
     };
     if (!l.objetivo) return seguir();
     l.fase = 'objetivo'; alCambiar();
+    const ronda = l.ronda = (l.ronda || 0) + 1;   // round token: a pause/resume while the goal check runs invalidates its answer
     Promise.resolve().then(() => io.objetivo(l.consola, l.objetivo)).catch(() => -1).then((codigo) => {
       if (l.estado === 'terminado') return;
       l.ultimoObjetivo = codigo;
       if (codigo === 0) return terminar(l, 'objetivo');
+      if (l.ronda !== ronda) return;   // paused and resumed meanwhile: resuming already put the loop back in 'espera' (a second seguir() would double-fire)
       if (l.estado === 'pausado') { l.fase = 'espera'; alCambiar(); return; }
       seguir();
     });
@@ -200,6 +202,9 @@ export function crearMotor({ io, ahora = Date.now, alCambiar = () => {}, alEvent
     if (l.vueltas >= l.tope) { terminar(l, 'tope'); return false; }
     l.estado = 'activo'; l.fase = 'espera'; l.pendiente = false; l.motivoPausa = '';
     if (l.disparador.tipo === 'cada') l.proxima = ahora() + l.disparador.minutos * 60000;
+    l.ronda = (l.ronda || 0) + 1;
+    // An idle loop only fires on a change to Ready; if the console is already Ready (resumed or restored paused), that change will not come.
+    if (l.disparador.tipo === 'idle' && io.estado(l.consola) === 'listo') { l.pendiente = true; intentar(l); }
     alCambiar(); return true;
   }
   function detener(id) { const l = porId(id); if (!l || l.estado === 'terminado') return false; terminar(l, 'detenido'); return true; }

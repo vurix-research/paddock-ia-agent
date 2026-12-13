@@ -12,7 +12,9 @@ const entero = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Ma
 const claveDia = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 // Adds one transcript line to `datos` ({ cwd, dias: { 'YYYY-MM-DD': { modelo: [input, output, cacheRead, cacheCreation] } } }).
-// `vistos` (a Set) drops the repeated entries Claude Code writes while a message streams.
+// `vistos` (a Map key → { v, fila, datos }) collapses the repeated entries Claude Code writes while a message streams. `usage` is cumulative
+// within a message, so the repeat with the largest counts wins (the earlier contribution is replaced, not added). The same Map is shared
+// across the files of one scan so history copied into a resumed session is not counted twice.
 function sumarLinea(datos, linea, vistos) {
   if (!linea.includes('"usage"')) { if (!datos.cwd && linea.includes('"cwd"')) tomarCwd(datos, linea); return; }
   let o; try { o = JSON.parse(linea); } catch { return; }
@@ -22,13 +24,28 @@ function sumarLinea(datos, linea, vistos) {
   if (!m || typeof m !== 'object' || !m.usage || typeof m.usage !== 'object') return;
   const modelo = typeof m.model === 'string' && m.model ? m.model : 'unknown';
   if (modelo === '<synthetic>') return;
-  if (m.id && vistos) { const k = `${m.id}:${o.requestId || ''}`; if (vistos.has(k)) return; vistos.add(k); }
   const t = new Date(o.timestamp);
   if (Number.isNaN(t.getTime())) return;
   const u = m.usage, dia = claveDia(t);
+  const nueva = [entero(u.input_tokens), entero(u.output_tokens), entero(u.cache_read_input_tokens), entero(u.cache_creation_input_tokens)];
+  if (m.id && vistos) {
+    const k = `${m.id}:${o.requestId || ''}`, previo = vistos.get(k);
+    if (previo) {
+      if (previo.datos !== datos) return;   // already counted from another file of this scan (copied history): never touch that file's rows
+      // Keep the max per component; subtract what was already added and add the new max.
+      const max = nueva.map((n, i) => Math.max(n, previo.v[i]));
+      const fp = previo.fila;
+      for (let i = 0; i < 4; i++) fp[i] += max[i] - previo.v[i];
+      previo.v = max;
+      return;
+    }
+    const fila = ((datos.dias[dia] = datos.dias[dia] || {})[modelo] = datos.dias[dia][modelo] || [0, 0, 0, 0]);
+    for (let i = 0; i < 4; i++) fila[i] += nueva[i];
+    vistos.set(k, { v: nueva, fila, datos });
+    return;
+  }
   const fila = ((datos.dias[dia] = datos.dias[dia] || {})[modelo] = datos.dias[dia][modelo] || [0, 0, 0, 0]);
-  fila[0] += entero(u.input_tokens); fila[1] += entero(u.output_tokens);
-  fila[2] += entero(u.cache_read_input_tokens); fila[3] += entero(u.cache_creation_input_tokens);
+  for (let i = 0; i < 4; i++) fila[i] += nueva[i];
 }
 function tomarCwd(datos, linea) { try { const o = JSON.parse(linea); if (o && typeof o.cwd === 'string' && o.cwd) datos.cwd = o.cwd; } catch {} }
 
@@ -39,8 +56,8 @@ function sesionDe(archivo) {
   return path.basename(archivo, '.jsonl');
 }
 
-async function resumirArchivo(archivo) {
-  const datos = { sesion: sesionDe(archivo), cwd: '', dias: {} }, vistos = new Set();
+async function resumirArchivo(archivo, vistos = new Map()) {
+  const datos = { sesion: sesionDe(archivo), cwd: '', dias: {} };
   const rl = readline.createInterface({ input: fs.createReadStream(archivo, { encoding: 'utf8' }), crlfDelay: Infinity });
   for await (const linea of rl) sumarLinea(datos, linea, vistos);
   return datos;
@@ -73,12 +90,13 @@ function guardarCache(archivo, archivos) {
 async function escanear({ raices, cache }) {
   const previo = cache ? leerCache(cache) : {}, nuevo = {}, salida = [];
   let leidos = 0, delCache = 0;
+  const vistos = new Map();   // message.id:requestId shared by every file read in this scan
   for (const r of raices) {
     for (const f of listar(r.ruta)) {
       let st; try { st = fs.statSync(f); } catch { continue; }
       let e = previo[f];
       if (e && e.size === st.size && e.mtimeMs === st.mtimeMs) delCache++;
-      else { try { e = { size: st.size, mtimeMs: st.mtimeMs, datos: await resumirArchivo(f) }; leidos++; } catch { continue; } }
+      else { try { e = { size: st.size, mtimeMs: st.mtimeMs, datos: await resumirArchivo(f, vistos) }; leidos++; } catch { continue; } }
       nuevo[f] = e;
       salida.push({ ruta: f, perfil: r.perfil || '', ...e.datos });
     }

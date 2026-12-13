@@ -19,13 +19,16 @@ export function respuestaPara(texto) {
 export function crearCola() {
   const items = [];
   return {
-    encolar(texto) { items.push(String(texto)); return items.length; },
+    // tipo 'tecla' = a one-key answer (1-9, y, n) to a permission prompt: only valid while the console still "needs you".
+    encolar(texto, tipo = 'texto') { items.push({ texto: String(texto), tipo: tipo === 'tecla' ? 'tecla' : 'texto' }); return items.length; },
     get cantidad() { return items.length; },
     // Can delivery happen in this state?
     puedeSalir: (estado) => estado === 'listo' || estado === 'trabajando',
     // Drain everything pending, in order.
-    vaciar() { return items.splice(0, items.length); },
-    pendientes: () => [...items],
+    vaciar() { return items.splice(0, items.length).map((x) => x.texto); },
+    // Same, with the kind of each order: [{ texto, tipo }].
+    vaciarItems() { return items.splice(0, items.length); },
+    pendientes: () => items.map((x) => x.texto),
   };
 }
 
@@ -41,4 +44,10 @@ export function prepararOrden(texto, pegado) {
   const t = String(texto ?? '').replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').replace(/\n+$/, '');
   if (!t.includes('\n')) return t;
   return pegado ? `\x1b[200~${t}\x1b[201~` : t.replace(/\s*\n\s*/g, ' ');
+}
+
+// Orders leaving the queue for a console in `estado`: a queued key is a stale answer unless the console still needs you, and it is
+// never delivered as a prompt. → [{ texto, tipo }] to deliver ('tecla' items only when estado === 'necesita').
+export function entregables(items, estado) {
+  return items.filter((x) => x.tipo !== 'tecla' || estado === 'necesita');
 }

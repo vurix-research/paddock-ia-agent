@@ -109,3 +109,16 @@ export function cableEntre(p, q) {
   const k = Math.max(40, Math.abs(b.y - a.y) * 0.5) * (abajo ? 1 : -1);
   return { d: `M${n(a.x)} ${n(a.y)} C${n(a.x)} ${n(a.y + k)} ${n(b.x)} ${n(b.y - k)} ${n(b.x)} ${n(b.y)}`, a, b };
 }
+
+// Sub-agent squares around a session card (card-local coordinates): columns to the right of the card, as many rows as fit
+// its height, centered on it; each with the curve from the card's right edge to the square's left side.
+export const SUB = { lado: 92, hueco: 10, sep: 56 };
+export function cajasSubs(w, h, n) {
+  const paso = SUB.lado + SUB.hueco, filas = Math.max(1, Math.min(n, Math.floor((h + SUB.hueco) / paso)));
+  const alto = filas * paso - SUB.hueco, y0 = Math.round((h - alto) / 2);
+  const ori = { x: w, y: h / 2 };
+  return Array.from({ length: n }, (_, i) => {
+    const x = w + SUB.sep + Math.floor(i / filas) * (SUB.lado + 12), y = y0 + (i % filas) * paso;
+    return { x, y, d: curva(ori, { x, y: y + SUB.lado / 2 }) };
+  });
+}

@@ -457,6 +457,31 @@ export const S = {
     commitPushTexto: (n, msj) => `Stages ${n} changed file${n === 1 ? '' : 's'}, commits them with the message:\n“${msj}”\nthen pushes the branch (you confirm the push next). If the push fails, the commit stays.`,
     estados: { modified: 'M', added: 'A', deleted: 'D', renamed: 'R', untracked: '?', conflict: 'U' },
   },
+  // ---- checkpoints per turn (a snapshot of the tracked files each time the agent finishes a turn)
+  checkpoints: {
+    abrir: 'Checkpoints…', titulo: (nombre) => `Checkpoints · ${nombre}`, cerrar: 'Close', cargando: 'Loading…',
+    vacio: 'No checkpoints yet. One is saved each time the agent finishes a turn with changes.',
+    nota: 'A checkpoint holds the files git tracks. New files git does not know yet are not saved, and restoring never deletes them.',
+    cambios: (n, mas, menos) => (n ? `${n === 1 ? '1 file differs' : `${n} files differ`} · +${mas} −${menos}` : 'Same as now'),
+    soloHead: 'last commit', diff: 'Show diff', restaurar: 'Restore…',
+    restTitulo: 'Restore this checkpoint?',
+    restTexto: (hora, n) => `Tracked files go back to how they were at ${hora}${n ? `, replacing your current version of ${n === 1 ? '1 file' : `${n} files`}` : ''}.\n\nYour current state is saved as a new checkpoint first, so you can come back. Files git does not track are not touched, and nothing is committed.\n\nIf the agent is working, wait until it is done.`,
+    restSi: 'Restore', restaurado: (hora) => `Restored the checkpoint of ${hora}. The previous state is saved as a checkpoint.`,
+    fallo: 'Could not restore.', diffRama: (hora) => `Checkpoint ${hora}`, diffBase: 'the files now',
+  },
+  // ---- CI light (last GitHub Actions run of the branch)
+  ci: {
+    verde: 'passed', roja: 'failed', ambar: 'running', gris: 'unknown',
+    tip: (r) => {
+      const run = r.titulo ? ` · ${r.titulo}` : '';
+      if (r.motivo === 'sin-gh') return 'CI unknown: the GitHub CLI (gh) is not installed.';
+      if (r.motivo === 'sin-login') return 'CI unknown: sign in with “gh auth login”.';
+      if (r.motivo === 'sin-runs') return `No workflow runs on ${r.rama || 'this branch'} yet.`;
+      if (r.motivo === 'sin-rama') return 'CI unknown: not on a branch.';
+      if (r.motivo === 'ok') return `CI ${S.ci[r.color] || ''}${run}${r.url ? ' (click to open on GitHub)' : ''}`;
+      return 'CI unknown: could not read the GitHub runs.';
+    },
+  },
   worktree: {
     insignia: 'worktree', insigniaTitulo: (rama, base) => `Worktree on branch ${rama}${base ? `, from ${base}` : ''}`,
     seccion: (base) => `Worktree · from ${base || 'detached HEAD'}`,
@@ -618,6 +643,16 @@ export const S = {
     juntas: (n) => `${n} in this folder`, juntasTitulo: (n) => `${n} sessions work in this same folder: they can step on each other's changes`,
     porCarpeta: 'By project', porCarpetaTitulo: 'Group sessions by folder', porEstado: 'By state', porEstadoTitulo: 'Group sessions by state', pedido: 'Asked: ', ahora: 'Now: ', respuesta: 'Answer: ', sinTitulo: 'No title yet', ir: (n) => `Go to ${n}`,
     ordenar: 'Sort', ordenarTitulo: 'Sort the cards of this space by state (S)',
+  },
+
+  // ---- "While you were away" panel and Resume on an ended session card
+  ausencia: {
+    titulo: (t) => `While you were away · ${t}`, aria: 'What happened while you were away', cerrar: 'Close (Esc)',
+    termino: 'Finished', espera: 'Waits for you', esperaPregunta: (q) => `Waits for you: ${q}`, error: 'Failed', atasco: 'Looks stuck',
+    subs: (n) => `${n} ${n === 1 ? 'sub-agent' : 'sub-agents'} finished`, ir: (n) => `Jump to ${n}`,
+  },
+  retomar: {
+    boton: 'Resume', titulo: 'Open this session again in a new terminal (claude --resume)', abriendo: (n) => `Resuming ${n}…`, fallo: (e) => `Could not resume: ${e || 'unknown error'}`,
   },
 
   // ---- what is urgent first: the "needs you" strip, Sort, calm cards
@@ -788,6 +823,13 @@ export const S = {
     sinAgente: 'Claude Code is not installed: pick an agent.',
     numeroTitulo: (n) => `Console ${n} (Ctrl+Shift+${n})`,
   },
+  // Kanban auto-assign (kanban-reparto-core.js)
+  reparto: {
+    interruptor: 'Auto-assign', ayuda: 'Auto-assign is off: click to let free agents take the To do cards', activo: 'Auto-assign is on: free agents take the first column cards. Click to turn off',
+    pocasColumnas: 'Auto-assign needs at least 3 columns (To do, Doing, Done).',
+    asignada: (n, t) => `${n} took "${t}"`, hecha: (n, t) => `${n} finished "${t}"`, devuelta: (n, t) => `${n} is gone: "${t}" is back in To do`,
+    necesita: 'needs you', necesitaTitulo: (n) => `${n} is asking something: the card stays here`, conTitulo: (n) => `Assigned to ${n}`,
+  },
   externas: {
     titulo: 'Outside', aria: 'Claude sessions running in other terminals',
     minimizar: 'Minimize (keeps running; its dock icon brings it back)', minimizada: (n) => `${n} minimized: it keeps running. Click its dock icon to bring it back.`,
@@ -828,6 +870,13 @@ export const S = {
     falla: 'Nothing answered at this address', fallaSub: (u) => `${u} · is the dev server running? Then press Reload.`,
     enlazar: 'Link to a console…', enlazarTitulo: 'Link this preview to', desenlazar: (n) => `Unlink from ${n}`, irConsola: (n) => `Go to ${n}`,
     enlazada: (n) => `Linked to ${n}`, abrirDe: (u) => `Open a preview of ${u}`, descartar: 'Dismiss',
+  },
+  // ---- Servers per agent: ports in LISTEN opened by an agent (chips in the card header)
+  puertos: {
+    chipTitulo: (p, c) => `Server on port ${p}${c ? ` (${c})` : ''}`, mas: (n) => `${n} more servers`, menu: (p) => `Server on port ${p}`,
+    vista: 'Open preview', navegador: 'Open in browser', parar: 'Stop', noAbrio: 'Could not open the browser.',
+    pararTitulo: (p) => `Stop the server on port ${p}?`, pararTexto: (c, pid) => `Sends SIGTERM to ${c} (pid ${pid}). The agent keeps running.`,
+    parado: (p) => `Stopped the server on port ${p}`, noParado: 'Could not stop it: it no longer belongs to this agent.',
   },
   widgets: {
     reloj: 'Clock widget: time and date', sistema: 'System widget: CPU and temperature, memory, disk, battery, what uses most and time on', red: 'Network widget: live download and upload speed',

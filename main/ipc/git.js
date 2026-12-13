@@ -4,9 +4,12 @@ const A = require('../ajustes');
 const TM = require('../terminales');
 const GIT = require('../git');
 const WT = require('../worktrees');
+const CP = require('../checkpoints');
+const CI = require('../ci');
 
 function registrar(ctx) {
   const { manejar, datos, carpetaValida, PADDOCK_PRUEBA } = ctx;
+  const opcGit0 = () => ({ env: { ...process.env, PATH: ctx.pathTexto } });
   // Git of a console's folder (read-only except the three confirmed actions)
   manejar('coord:repos', () => (ctx.vigiaCoord ? ctx.vigiaCoord.actual() : []));
   manejar('proyecto:de', (cwd) => (typeof cwd === 'string' && cwd.length < 4096 ? TM.proyectoDe(cwd) : ''));
@@ -15,6 +18,16 @@ function registrar(ctx) {
   // git push: a native confirmation first (out of the page's reach). Test mode skips the dialog.
   const confirmarPush = async ({ mensaje, detalle }) => PADDOCK_PRUEBA || (await dialog.showMessageBox(ctx.ventana, { type: 'question', buttons: ['Push', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Git', message: mensaje, detail: detalle, noLink: true })).response === 0;
   manejar('git:accion', (cwd, accion, mensaje) => GIT.accionGit(cwd, String(accion), mensaje, { env: { ...process.env, PATH: ctx.pathTexto }, confirmar: confirmarPush }));
+  // Checkpoints per turn (see checkpoints.js): the page sends a folder and the agent's id; the sha is validated in the main process.
+  const cadena = (x, n = 200) => (typeof x === 'string' ? x.slice(0, n) : '');
+  manejar('checkpoint:guardar', (cwd, id) => CP.guardar(cadena(cwd, 4096), cadena(String(id)), opcGit0()));
+  manejar('checkpoint:listar', (cwd, id) => CP.listar(cadena(cwd, 4096), cadena(String(id)), opcGit0()));
+  manejar('checkpoint:diff', (cwd, id, sha) => CP.diff(cadena(cwd, 4096), cadena(String(id)), cadena(sha, 64), opcGit0()));
+  manejar('checkpoint:diffArchivo', (cwd, id, sha, ruta) => CP.diffArchivo(cadena(cwd, 4096), cadena(String(id)), cadena(sha, 64), cadena(ruta, 1000), opcGit0()));
+  manejar('checkpoint:restaurar', (cwd, id, sha) => CP.restaurar(cadena(cwd, 4096), cadena(String(id)), cadena(sha, 64), opcGit0())); // the page confirmed with its dialog
+  // CI light (see ci.js): last GitHub Actions run of the branch. With the window idle the cached answer is reused; a click opens only a github.com run.
+  manejar('ci:estado', (cwd, forzar) => CI.estado(cadena(cwd, 4096), { ...opcGit0(), forzar: forzar === true, lenta: TM.ventanaLenta() }));
+  manejar('ci:abrir', async (cwd) => { const u = CI.urlDe(cadena(cwd, 4096)); if (!u) return false; if (!PADDOCK_PRUEBA) await shell.openExternal(u); return true; });
   // Worktrees per agent (see worktrees.js): the page sends a folder, a branch name and choices; merge, push and remove ask natively.
   const opcGit = () => ({ env: { ...process.env, PATH: ctx.pathTexto } });
   const preguntar = async ({ mensaje, detalle, si }) => PADDOCK_PRUEBA || (await dialog.showMessageBox(ctx.ventana, { type: 'question', buttons: [si || 'OK', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Git', message: mensaje, detail: detalle, noLink: true })).response === 0;

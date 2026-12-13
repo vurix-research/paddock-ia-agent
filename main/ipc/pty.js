@@ -63,6 +63,7 @@ function registrar(ctx) {
     }
     const r = gestor.crear({ archivo: lanzar.archivo, args: lanzar.args, cwd: carpeta, cols, rows, env });
     try { A.sumarReciente(datos(), carpeta); } catch {} // a settings write error must not leave a running pty without an id
+    if (idConsola && ctx.puertos) ctx.puertos.consola(idConsola, r.pid);   // so its servers can be listed (main/puertos.js)
     return { ...r, cwd: carpeta, agenteId: ag.id, briefing, retomado, perfil: perfilUsado ? perfilUsado.id : '', primeraVez };
   });
   escuchar('pty:escribir', (id, d) => { if (Number.isInteger(id) && typeof d === 'string' && d.length < 1e6) gestor.escribir(id, d); });

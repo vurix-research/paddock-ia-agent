@@ -2,11 +2,12 @@
 // Every widget has the same frame: a small header (icon, name, options) and a body that is also the drag handle. Options live in the
 // header button or a right click, and are saved in the node. Live numbers come from the main process (sistema:medir every 2 s,
 // git:estado every 15 s), and only while a widget that needs them is visible.
-import { h, base as nombreCarpeta, NS } from './dom.js';
+import { h, base as nombreCarpeta, NS, cadaSiVisible } from './dom.js';
 import { S } from './strings.js';
 import { icono } from './iconos.js';
 import { menuApp } from './apps.js';
 import { pedir } from './dialogo.js';
+import { luzCi, leerCi, conocidoCi, suscribirCi, vigilarCi } from './ci.js';
 
 export const CLASES = Object.freeze(['reloj', 'sistema', 'red', 'temporizador', 'calendario', 'agentes', 'git', 'foco', 'cuenta']);
 export const TAMANO = Object.freeze({
@@ -98,12 +99,12 @@ export function crearWidgetsUi({ refs, nodos, visible, borrar, guardar = () => {
   const TIC = ['reloj', 'temporizador', 'calendario', 'agentes', 'cuenta'];
   function vigilar() {
     const vis = montados().filter(visible), hay = (c) => vis.some((n) => c.includes(n.clase));
-    if (hay(TIC) && !reloj1) reloj1 = setInterval(() => { pintarTodos(TIC); revisarTimers(); }, 1000);
+    if (hay(TIC) && !reloj1) reloj1 = setInterval(() => { if (!document.hidden) pintarTodos(TIC); revisarTimers(); }, 1000);   // a timer still rings with the window hidden; only the painting waits
     else if (!hay(TIC) && reloj1 && !montados(['temporizador']).some((n) => n.fin > 0)) { clearInterval(reloj1); reloj1 = 0; }
-    if (hay(['sistema', 'red']) && !relojSis) { pedirSistema(); relojSis = setInterval(() => { if (!document.hidden) pedirSistema(); }, PASO_MS); }
-    else if (!hay(['sistema', 'red']) && relojSis) { clearInterval(relojSis); relojSis = 0; }
-    if (hay(['git']) && !relojGit) relojGit = setInterval(() => { if (document.hidden) return; for (const n of montados(['git']).filter(visible)) { const r = refs.get(n.id); if (r && r.leer) r.leer(); } }, GIT_MS);
-    else if (!hay(['git']) && relojGit) { clearInterval(relojGit); relojGit = 0; }
+    if (hay(['sistema', 'red']) && !relojSis) { pedirSistema(); relojSis = cadaSiVisible(PASO_MS, pedirSistema); }
+    else if (!hay(['sistema', 'red']) && relojSis) { relojSis(); relojSis = 0; }
+    if (hay(['git']) && !relojGit) relojGit = cadaSiVisible(GIT_MS, () => { for (const n of montados(['git']).filter(visible)) { const r = refs.get(n.id); if (r && r.leer) r.leer(); } });
+    else if (!hay(['git']) && relojGit) { relojGit(); relojGit = 0; }
   }
   // A running timer ends even when it is off screen (another space): a notice and, if allowed, a desktop notification.
   function revisarTimers() {
@@ -307,20 +308,25 @@ export function crearWidgetsUi({ refs, nodos, visible, borrar, guardar = () => {
   // ---- Git: branch, ahead/behind, changed files with +/−, last commits. Follows the space folder unless one is pinned.
   function montarGit(n) {
     const rama = h('b', { class: 'wg-rama' }), sync = h('span', { class: 'wg-sync' }), estado = h('div', { class: 'wg-git-estado' }), commits = h('div', { class: 'wg-commits' });
-    const el = base(n, h('div', { class: 'wg-git-cab' }, rama, sync), estado, commits);
+    const luz = h('span', { class: 'wg-ci' });   // CI light of the folder's branch (ci.js)
+    const el = base(n, h('div', { class: 'wg-git-cab' }, rama, sync, luz), estado, commits);
     let leyendo = false, ultimo = null, cwdLeido = '';
     const cwd = () => n.carpeta || carpeta(n.espacio) || '';
+    const pintarLuz = () => { const l = ultimo && ultimo.e ? luzCi(cwd()) : null; luz.replaceChildren(...(l ? [l] : [])); };
+    const sigue = suscribirCi((c) => { if (!el.isConnected && ultimo) { sigue(); quitar(); return; } if (c === cwd()) pintarLuz(); });
+    const quitar = vigilarCi(() => (el.isConnected && ultimo && ultimo.e && cwd() ? [cwd()] : []));
     async function leer() {
       const c = cwd(); if (leyendo || !c) return; leyendo = true;
       const [e, l] = await Promise.all([window.paddock.git.estado(c).catch(() => null), window.paddock.git.log(c).catch(() => [])]);
       leyendo = false; if (c !== cwd()) return leer();   // the folder changed while reading
       ultimo = { e, l: Array.isArray(l) ? l : [] }; cwdLeido = c; dibujar();
+      if (e && !conocidoCi(c)) leerCi(c);
     }
     function dibujar() {
       el.ponerNombre(`${W.nombres.git} · ${nombreCarpeta(cwd()) || '—'}`);
       if (!ultimo) { rama.textContent = W.gitCargando; sync.textContent = ''; estado.replaceChildren(); commits.replaceChildren(); return; }
       const { e, l } = ultimo;
-      if (!e) { rama.textContent = ''; sync.textContent = ''; estado.replaceChildren(vacio(W.gitNoRepo, cwd())); commits.replaceChildren(); return; }
+      if (!e) { rama.textContent = ''; sync.textContent = ''; luz.replaceChildren(); estado.replaceChildren(vacio(W.gitNoRepo, cwd())); commits.replaceChildren(); return; }
       rama.replaceChildren(icono('rama', 13), h('span', {}, e.rama || 'HEAD'));
       sync.textContent = [e.ahead ? W.gitAdelante(e.ahead) : '', e.behind ? W.gitAtras(e.behind) : ''].filter(Boolean).join(' · ');
       estado.replaceChildren(e.cambiados
@@ -329,6 +335,7 @@ export function crearWidgetsUi({ refs, nodos, visible, borrar, guardar = () => {
       commits.replaceChildren(...l.slice(0, MAX_FILAS).map((x) => h('div', { class: 'wg-commit', title: `${x.hash || ''} ${x.asunto || ''}` },
         h('code', {}, x.hash || ''), h('span', { class: 'wg-asunto' }, x.asunto || ''), h('span', { class: 'wg-cuando' }, x.cuando || ''))),
       ...(l.length ? [] : [h('div', { class: 'wg-nota' }, W.gitSinCommits)]));
+      pintarLuz();
     }
     const pintar = (forzar = false) => { if (forzar === true || cwd() !== cwdLeido) { ultimo = null; dibujar(); leer(); } };
     dibujar(); leer();

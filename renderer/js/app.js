@@ -20,6 +20,7 @@ import { crearEquipos } from './teams.js';
 import { crearPresets } from './presets.js';
 import { crearMapa } from './missionmap.js';
 import { crearPrioridad } from './prioridad.js';
+import { crearAusenciaUi } from './ausencia.js';
 import { crearOrquestador } from './orquestador.js';
 import { crearMenuCab } from './menucab.js';
 import { crearTraspaso } from './traspaso.js';
@@ -64,6 +65,7 @@ import { iniciarRepos } from './repos-ui.js';
 import { restaurarTablero } from './restaurar-ui.js';
 import { iniciarAutoVistas } from './autovistas-ui.js';
 import { accionesPaleta } from './paleta-acciones.js';
+import { crearPuertosUi } from './puertos.js';
 
 const info = await window.paddock.info();
 document.title = info.nombre;
@@ -137,7 +139,7 @@ const consolas = crearConsolas({
   reservados: () => [...(equipos ? espacios.todosLosEquipos().map((q) => q.nombre) : []), ...(externasUi ? externasUi.tarjetas().filter((c) => !c.tipo).map((c) => c.nombre) : [])],
   avisar: (titulo, texto) => window.paddock.avisar(titulo, texto),
   // State changes and output feed the loops and `paddock wait`; selection feeds "Forward to @…"; the header menu; orchestrators
-  alEstado: (c, e) => { if (api) api.observarEstado(c.id, e); if (loops) loops.motor.alEstado(c.id, e); if (gitUi) gitUi.alEstado(c, e); },
+  alEstado: (c, e, antes) => { if (api) api.observarEstado(c.id, e); if (loops) loops.motor.alEstado(c.id, e); if (gitUi) gitUi.alEstado(c, e, antes); repartoKanban(); },
   // Profiles, in-app notices, the git chip
   perfiles: () => estado.perfiles || [], alAviso: (t) => avisoT4(t, '', 8000), alGit: (c) => gitUi && gitUi.abrir(c),
   alCreada: (c) => { setTimeout(() => { if (gitUi) gitUi.actualizar(c); }, 700); avisarNueva({ tipo: 'consola', c }); },
@@ -334,6 +336,12 @@ externasUi = crearExternasTarjetas({
   dictar: (d) => voz.dictarEn(d), pararDictado: () => voz.parar(),
   alQuitada: (c) => { if (filas && !c.tipo) filas.olvidar({ tipo: 'externa', id: c.id }); }, alFila: (c) => filas.dialogo({ tipo: 'externa', id: c.id }),
 });
+// Servers per agent: ":5173" chips in the header of each card (main/puertos.js sends { cardId: [{ puerto, pid, comando }] })
+const puertosUi = crearPuertosUi({ confirmar, avisar: (t, k) => avisoT4(t, k), abrirVista: (c, url) => { const r = nodos.vista(url, { consola: c }); if (r) guardarLuego(); },
+  tarjetas: () => [...consolas.ordenadas().map((c) => ({ el: c.puertosEl, id: c.id, consola: c })), ...externasUi.tarjetas().filter((c) => !c.tipo).map((c) => ({ el: c.puertosEl, id: c.id }))] });
+window.paddock.puertos.alCambiar((m) => puertosUi.poner(m));
+window.paddock.puertos.leer().then((m) => puertosUi.poner(m)).catch(() => {});
+setInterval(() => { if (!document.hidden) puertosUi.reaplicar(); }, 5000);   // cards created after the last map arrived
 // Right-click on an app block of the board: back to the dock (or its settings).
 $('#mundo').addEventListener('contextmenu', (e) => {
   const card = e.target.closest('.consola.externa[data-tipo="app"]');
@@ -581,6 +589,8 @@ prioridad = crearPrioridad({
   alMas: () => { if (!mapa.abierto) alternarMapa(); }, sinMovimiento,
 });
 function ordenarTablero() { return prioridad.ordenar(); }
+// "While you were away": it only listens to the state of the consoles and the outside cards; a click on a line jumps like the "needs you" strip.
+crearAusenciaUi({ consolas, externas: externasUi, alIr: irACarta });
 // ---------- plan meter, usage panel, git panel ----------
 // Budget alerts (Settings › Notifications): the toast offers "Pause all", but never resumes by mistake.
 const pausarDesdeAviso = () => { if (accionFreno({ consolasPausadas: consolas.pausadas().length, lapsRetenidos: freno.lapsRetenidos() }) === 'pausar') alternarPausa(); };
@@ -588,7 +598,7 @@ plan = crearPlan({ contenedor: $('#plan'), consolas, perfiles: () => estado.perf
   ajustes: () => estado.ajustes, alPausar: pausarDesdeAviso });
 crearPresupuesto({ ajustes: () => estado.ajustes, avisar: avisoT4, notificar: (t, x) => window.paddock.avisar(t, x), alPausar: pausarDesdeAviso });
 window.paddock.plan.alUso(({ consola, uso }) => { const c = consolas.porId(consola); if (!c) return; consolas.ponerUso(c, uso); plan.alUso(c, uso); });
-gitUi = crearGit({ consolas, home, avisar: (t, tipo) => avisoT4(t, tipo), alDiff: (c) => diffUi.abrir(c), intervalo: new URLSearchParams(location.search).get('prueba') === '1' ? 1500 : 30000 }); // 30 s (1.5 s in the automatic test)
+gitUi = crearGit({ consolas, home, avisar: (t, tipo) => avisoT4(t, tipo), alDiff: (c) => diffUi.abrir(c), alDiffCheckpoint: (c, o) => diffUi.abrir(c, o), intervalo: new URLSearchParams(location.search).get('prueba') === '1' ? 1500 : 30000 }); // 30 s (1.5 s in the automatic test)
 diffUi = crearDiff({ consolas, externas: externasUi, avisar: (t, tipo) => avisoT4(t, tipo), confirmar });
 paralelo = crearParalelo({ consolas, equipos, agentes: () => estado.agentes, recientes: () => estado.ajustes.recientes || [], defecto: () => espacios.actual().cwd, home, nuevoWorktree, diff: diffUi, avisar: (t, tipo, ms) => avisoT4(t, tipo, ms), alCambiar: () => guardarLuego() });
 usoPanel = crearUso({ consolas, home, alAbrir: () => { mapa.cerrar(); panel.cerrar(); memoria.cerrar(); } });
@@ -615,6 +625,24 @@ nodos = crearNodos({
   carpetaEspacio: (id) => (espacios.lista.find((e) => e.id === id) || espacios.actual()).cwd || estado.ajustes.carpeta || home, avisar: avisoT4, acento: () => estado.ajustes.acento, elegirConsola: (ancla, titulo) => destino.elegir(ancla, titulo),
 });
 document.querySelector('.barra .der').prepend(nodos.sonando.montarMini({ abrir: () => nodos.musica() }));   // Now playing, small, at the right of the top bar
+// Kanban "Auto-assign": snapshot of the agents (consoles of Paddock + outside sessions that take orders) and delivery through the
+// same paths as the order bar (consolas.enviar / externasUi.enviar). Runs on every console state change and on a timer.
+const arranqueReparto = Date.now();   // short grace after start so agents can come back before a held card is judged gone
+const agentesReparto = () => [
+  ...consolas.lista().map((c) => ({ clave: 'c:' + c.id, nombre: c.nombre, estado: c.estado, espacio: c.espacio, fin: c.pty === null || c.pty === undefined, puedeOrdenes: true, ocupado: !!(c.congelada || (c.cola && c.cola.cantidad)) })),
+  ...(externasUi ? externasUi.vivas() : []).map((x) => ({ clave: 'x:' + x.id, nombre: x.nombre, estado: x.estado, espacio: x.espacio, fin: !!x.fin, puedeOrdenes: !!x.puedeOrdenes, ocupado: !!x.enCola })),
+].sort((a, b) => (a.clave < b.clave ? -1 : 1));
+const enviarReparto = async (a, texto) => {
+  if (a.clave.startsWith('c:')) { const c = consolas.porId(Number(a.clave.slice(2))); return c ? consolas.enviar(c, texto) : 'rechazada'; }
+  const x = externasUi && externasUi.porId(a.clave.slice(2));
+  return x ? externasUi.enviar(x, texto) : 'rechazada';
+};
+function repartoKanban() {
+  if (!restaurado || !nodos || !externasUi || Date.now() - arranqueReparto < 15000) return;
+  nodos.kanban.repartir(agentesReparto(), enviarReparto);
+}
+setInterval(repartoKanban, 2000);
+nodos.kanban.conectar({ agentes: agentesReparto, enviar: enviarReparto });
 guia = crearGuiaVacia({ tablero, terminal: () => abrirTerminal(), agente: () => abrirAgente(), vista: () => nodos.vista() });
 diagramas = crearDiagramas({ consolas, nodos, avisar: avisoT4, ver: ensenar });
 // A console printed a local address: "Open preview" on its header (never opens by itself).

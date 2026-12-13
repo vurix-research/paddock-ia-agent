@@ -39,7 +39,8 @@ function limpiarKanban(n) {
     const tarjetas = [];
     for (const t of Array.isArray(c.tarjetas) ? c.tarjetas : []) {
       if (!t || typeof t !== 'object' || tarjetas.length >= MAX_TARJETAS) continue;
-      tarjetas.push({ id: id(t.id), titulo: txt(t.titulo, 200, true), nota: txt(t.nota, 4000), prio: PRIORIDADES.includes(t.prio) ? t.prio : '', fecha: fecha(t.fecha) });
+      const r = t.reparto && typeof t.reparto === 'object' && txt(t.reparto.clave, 40, true) ? { clave: txt(t.reparto.clave, 40, true), nombre: txt(t.reparto.nombre, 60, true), vio: t.reparto.vio === true, necesita: t.reparto.necesita === true } : null;   // auto-assign: who took the card
+      tarjetas.push({ id: id(t.id), titulo: txt(t.titulo, 200, true), nota: txt(t.nota, 4000), prio: PRIORIDADES.includes(t.prio) ? t.prio : '', fecha: fecha(t.fecha), ...(r ? { reparto: r } : {}) });
     }
     columnas.push({ id: id(c.id), nombre: txt(c.nombre, 40, true), tarjetas });
   }
@@ -90,7 +91,7 @@ function limpiarNodos(lista, ids) {
         r = { ...base, tipo: 'lista', caja: caja(n.caja, { x: 0, y: 0, w: 260, h: 220 }, { w: 180, h: 100 }), titulo: txt(n.titulo, 60, true), items };
         break;
       }
-      case 'kanban': r = { ...base, tipo: 'kanban', caja: caja(n.caja, { x: 0, y: 0, w: 760, h: 380 }, { w: 300, h: 200 }), titulo: txt(n.titulo, 60, true), columnas: limpiarKanban(n) }; break;
+      case 'kanban': r = { ...base, tipo: 'kanban', caja: caja(n.caja, { x: 0, y: 0, w: 760, h: 380 }, { w: 300, h: 200 }), titulo: txt(n.titulo, 60, true), columnas: limpiarKanban(n), ...(n.autoasignar === true ? { autoasignar: true } : {}) }; break;
       case 'texto': r = { ...base, tipo: 'texto', caja: caja(n.caja, { x: 0, y: 0, w: 360, h: 56 }, { w: 60, h: 30 }), texto: txt(n.texto, 200, true) }; break;
       case 'vista': {   // preview of a local page: only a localhost URL or a local .html file URL is kept; the console it is linked to, by id
         const url = urlVista(n.url);

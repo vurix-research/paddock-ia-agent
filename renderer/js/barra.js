@@ -1,7 +1,7 @@
 // Order bar: pill at the bottom center. "@" opens the list of consoles and teams; Enter sends the text to every
 // mentioned console (a team mention = all its consoles) or to the focused one when nothing is mentioned.
 // Up/Down walk the history when the list is closed.
-import { h, base } from './dom.js';
+import { h, base, cadaSiVisible } from './dom.js';
 import { icono, fichaAgente } from './iconos.js';
 import { ESTADOS } from './estados.js';
 import { S } from './strings.js';
@@ -144,7 +144,7 @@ export function crearBarra({ consolas, equipos = () => [], externas = () => [] }
 
   campo.addEventListener('input', () => { sel = 0; pos = -1; actualizarLista(); actualizarPista(); });
   campo.addEventListener('focus', actualizarPista);
-  setInterval(() => { if (!document.hidden && document.activeElement === campo) actualizarPista(); }, 1000);   // a console may start asking while you type
+  cadaSiVisible(1000, () => { if (document.activeElement === campo) actualizarPista(); });   // a console may start asking while you type
   campo.addEventListener('click', actualizarLista);
   campo.addEventListener('blur', () => setTimeout(() => { cerrarLista(); pista.hidden = true; }, 120));
   campo.addEventListener('keydown', (e) => {

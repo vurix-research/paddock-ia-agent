@@ -8,6 +8,8 @@ const EVENTOS_ESTADO = Object.freeze({
   PostToolUse: 'trabajando',   // once a permission is approved the tool runs: leaves "Te necesita"
   Notification: 'necesita',
   Stop: 'listo',
+  StopFailure: 'listo',      // turn ended on an API error (no Stop arrives): back to Ready
+  Interrupt: 'listo',        // the turn was interrupted (Esc): no Stop arrives
   SessionStart: 'listo',
   SessionEnd: null,
 });
@@ -26,6 +28,8 @@ function leerEvento(payload) {
     if (tipo === 'idle_prompt') estado = 'listo';
     else if (tipo === 'auth_success') estado = null;
   }
+  // SessionStart also fires after /compact (the turn may still be running): only startup/resume/clear/fork mean Ready.
+  if (evento === 'SessionStart' && payload.source !== undefined && !['startup', 'resume', 'clear', 'fork'].includes(payload.source)) estado = null;
   const sessionId = typeof payload.session_id === 'string' && ID_SESION.test(payload.session_id) ? payload.session_id : null;
   return { evento, estado, mensaje, sessionId };
 }

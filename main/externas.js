@@ -200,14 +200,14 @@ function proximaQueNecesita(lista, ultimo = 0) {
 
 // The poller. hypr = { disponible: boolean, run(args[]) → Promise<stdout> } (see zoom.js). alCambiar(lista) runs when something visible changed.
 function crearExternas({ dirClaude = process.env.PADDOCK_CLAUDE_DIR || process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), propios = () => [], hypr = null,
-  alCambiar = () => {}, alVista = () => {}, umbralAtasco = () => AT.DEFECTO, clasesTerminal = () => TM.CLASES_TERMINAL, bloques = () => [], proc = '/proc', dirSockets, intervaloMs = 1000, ahora = Date.now } = {}) {
+  alCambiar = () => {}, alVista = () => {}, umbralAtasco = () => AT.DEFECTO, clasesTerminal = () => TM.CLASES_TERMINAL, bloques = () => [], proc = '/proc', dirSockets, intervaloMs = 1000, lentoMs = 3000, lenta = () => TM.ventanaLenta(), ahora = Date.now } = {}) {
   const dir = path.join(dirClaude, 'sessions'), cache = new Map();
   const esAgente = (x) => !x.tipo;
   const vigia = AT.crearVigia();   // stuck detector: one record per session
   const tails = new Map(), vistas = new Map();   // id → { t, ruta, buscadoMs } / id → firma of the last view sent
   const confiada = crearConfianza(process.env.CLAUDE_CONFIG_DIR ? path.join(dirClaude, '.claude.json') : path.join(path.dirname(dirClaude), '.claude.json'));
   const pendVisto = new Map(), proyectos = new Map();   // pending sockets: pid → first seen · folder → project (git root)
-  let lista = [], firma = '', clientes = null, clientesMs = 0, pidsAntes = '', reloj = null, ocupado = false;
+  let lista = [], firma = '', clientes = null, clientesMs = 0, pidsAntes = '', reloj = null, ocupado = false, ultimoTick = 0, hijosCache = null;   // hijosCache: { t, m } the /proc process tree, reused for a couple of seconds
 
   async function leerClientes() {
     if (!hypr || !hypr.disponible) { clientes = null; return; }
@@ -218,6 +218,8 @@ function crearExternas({ dirClaude = process.env.PADDOCK_CLAUDE_DIR || process.e
   async function tick({ forzar = false } = {}) {
     if (ocupado) return lista;
     ocupado = true;
+    ultimoTick = ahora();
+    if (forzar) hijosCache = null;
     try {
       const ses = leerSesiones(dir, { proc, cache });
       const pids = ses.map((s) => s.pid).sort((a, b) => a - b).join(',');
@@ -236,7 +238,7 @@ function crearExternas({ dirClaude = process.env.PADDOCK_CLAUDE_DIR || process.e
         let sh = [];
         if (clientes) {
           const cl = clasesTerminal();
-          const hijos = clientes.some((c) => TM.esTerminal(c, cl)) ? TM.hijosPorPid(proc) : new Map();
+          const hijos = clientes.some((c) => TM.esTerminal(c, cl)) ? arbolProcesos() : new Map();
           sh = TM.armarShells(clientes, previas, { clases: cl, carpetaDe: (pid) => TM.carpetaDeShell(pid, hijos, proc), cadena: (p) => cadena(p, proc), proyecto, desde: previas.length + 1 }).slice(0, MAX_SESIONES);
         }
         let ap = [];
@@ -258,6 +260,11 @@ function crearExternas({ dirClaude = process.env.PADDOCK_CLAUDE_DIR || process.e
       emitirVistas();
     } finally { ocupado = false; }
     return lista;
+  }
+  // The /proc process tree is walked once per tick at most, and reused for 2 s (a new shell shows its folder a moment later).
+  function arbolProcesos() {
+    if (!hijosCache || ahora() - hijosCache.t > 2000) hijosCache = { t: ahora(), m: TM.hijosPorPid(proc) };
+    return hijosCache.m;
   }
   // Transcript tails: one stat per session per tick; a view goes out only when its text or its "needs you" block changed.
   function leerTails() {
@@ -306,7 +313,7 @@ function crearExternas({ dirClaude = process.env.PADDOCK_CLAUDE_DIR || process.e
     }
     return LR.enviar(ruta, tipo === 'keys' ? { type: 'keys', data: t } : { type: 'text', text: t });
   }
-  const iniciar = () => { if (reloj) return; tick().catch(() => {}); reloj = setInterval(() => tick().catch(() => {}), intervaloMs); if (reloj.unref) reloj.unref(); };
+  const iniciar = () => { if (reloj) return; tick().catch(() => {}); reloj = setInterval(() => { let l = false; try { l = lenta(); } catch {} if (l && ahora() - ultimoTick < lentoMs) return; tick().catch(() => {}); }, intervaloMs); if (reloj.unref) reloj.unref(); };
   const parar = () => { if (reloj) clearInterval(reloj); reloj = null; };
   return { tick, iniciar, parar, vistaDe, enviarOrden, lista: () => lista, porId: (id) => lista.find((x) => x.id === id) || null, porNumero: (n) => lista.find((x) => x.n === n) || null };
 }

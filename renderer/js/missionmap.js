@@ -1,6 +1,6 @@
 // Mission map: a right-hand panel listing every console of every workspace grouped by state
 // (Needs you / Working / Ready / Stopped), with a text filter. Click a row to jump to that console.
-import { h, base, corta } from './dom.js';
+import { h, base, corta, cadaSiVisible } from './dom.js';
 import { icono, fichaAgente } from './iconos.js';
 import { S, duracion } from './strings.js';
 import { agruparMapa, agruparPorCarpeta, cuentaPorCarpeta, marcarSinVer, ultimaLinea } from './missionmap-core.js';
@@ -167,12 +167,12 @@ export function crearMapa({ consolas, espacios, equipos, home, alIr, loops = nul
     if (abierto) return;
     abierto = true; firma = ''; el.hidden = false; pintar();
     requestAnimationFrame(() => el.classList.add('abierto'));
-    reloj = setInterval(pintar, 1000);
+    reloj = cadaSiVisible(1000, pintar);
     document.body.classList.add('mapa-abierto');
   }
   function cerrar() {
     if (!abierto) return;
-    abierto = false; clearInterval(reloj); el.classList.remove('abierto'); document.body.classList.remove('mapa-abierto');
+    abierto = false; if (reloj) reloj(); reloj = 0; el.classList.remove('abierto'); document.body.classList.remove('mapa-abierto');
     setTimeout(() => { if (!abierto) el.hidden = true; }, 180);
   }
   return {

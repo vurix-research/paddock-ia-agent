@@ -4,7 +4,7 @@
 // - Sort (S, board menu, Pit wall): the cards of the space in a tidy grid by state, animated, saved, with Undo;
 // - calm cards: done / idle for a while → slightly dimmed (Settings › Look › Dim idle cards).
 // The data is the Pit wall's list (missionmap.js items), so there is one source of truth for states and times.
-import { h } from './dom.js';
+import { h, cadaSiVisible } from './dom.js';
 import { fichaAgente } from './iconos.js';
 import { S } from './strings.js';
 import { marcoEquipo } from './teams-core.js';
@@ -71,7 +71,7 @@ export function crearPrioridad({ items, alIr, consolas, externas, equipos, nodos
   }
 
   function refrescar() { pintarCola(); pintarCalma(); }
-  const reloj = setInterval(refrescar, 1000);
+  const reloj = cadaSiVisible(1000, refrescar);
 
   // ---------- Sort ----------
   // Only terminal cards move: Paddock consoles and outside cards of sessions and shells. Notes, previews, app blocks and
@@ -140,6 +140,6 @@ export function crearPrioridad({ items, alIr, consolas, externas, equipos, nodos
   return {
     refrescar, siguiente, ordenar, cola,
     deshacer: () => { if (!deshacerUltimo) return false; deshacerUltimo(); return true; },
-    destruir: () => clearInterval(reloj),
+    destruir: () => reloj(),
   };
 }

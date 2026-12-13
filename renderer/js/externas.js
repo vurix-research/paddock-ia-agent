@@ -4,7 +4,7 @@
 // one line per tool call, and a highlighted block when it needs you. A plain click on the card (no drag), Enter or the header button
 // jump to the real terminal window and maximize it (Hyprland, done by the main process). Every other terminal window also gets a card
 // (tipo 'shell': title, folder, workspace, no live view) and a Claude that is starting shows a pending card (tipo 'pendiente').
-import { h, base, corta, NS } from './dom.js';
+import { h, base, corta, NS, cadaSiVisible } from './dom.js';
 import { icono, fichaAgente } from './iconos.js';
 import { monograma } from './apps-core.js';
 import { S, duracion } from './strings.js';
@@ -12,7 +12,8 @@ import { formatoUsd } from './uso-core.js';
 import { confirmar } from './dialogo.js';
 import { pedidoDe } from './missionmap.js';
 import { desdeEstado } from './prioridad-core.js';
-import { cableNube, nombreLibre, MIN } from './geometria.js';
+import { cableNube, nombreLibre, MIN, cajasSubs } from './geometria.js';
+import { puedeRetomar, recordarRetomada, heredar } from './retomar-core.js';
 import { etiquetaEstado, nuevasQueNecesitan, reconciliar, cajaParaTarjeta, estadoTarjeta, numeroTarjeta, elegirAlias, puedeRecibir, puedeEscribir, listaParaCola, esClic, saltaAlSoltar, idEfimero, renombrarPendientes, esAgente, GRACIA_MS } from './externas-core.js';
 
 const FOCO_ARRIBA = 50;                                      // focus mode: the card starts under the top bar (same as consoles)
@@ -24,6 +25,7 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
   const tarjetas = [];
   const memoria = new Map(guardadas.map((g) => [g.id, { caja: { ...g.caja }, espacio: g.espacio, nombre: g.nombre || '', fija: true, equipo: g.equipo || null }]));   // sessionId → where its card was left
   let items = [], previa = null, enfocada = null;
+  let retomadas = [];   // cards just resumed: the new session of that folder takes their place and name (retomar-core.js)
 
   const visible = (c) => c.espacio === espacioActivo();
   const porId = (id) => tarjetas.find((c) => c.id === id) || null;
@@ -43,7 +45,7 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     c.el.classList.toggle('grande', c.caja.w >= 380 && c.caja.h >= 260);   // room for the Asked / Now lines
     c.el.style.transform = `translate(${c.caja.x}px, ${c.caja.y}px)`;
     c.el.style.width = c.caja.w + 'px'; c.el.style.height = c.caja.h + 'px';
-    dibujarCable(c); alCaja(c);
+    dibujarCable(c); alCaja(c); if (c.subsEl) pintarSubs(c);
     if (!c.antes && c.memorizar) recordar(c);   // the saved place follows every move
   }
   function recordar(c) { const o = c.antes || c.caja; memoria.delete(c.id); memoria.set(c.id, { caja: { x: o.x, y: o.y, w: o.w, h: o.h }, espacio: c.espacio, nombre: c.tipo ? '' : c.nombre, fija: !c.tipo || !!c.fijada, equipo: c.equipo || null }); }
@@ -81,33 +83,77 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     const u = await window.paddock.externas.miniatura(c.id).catch(() => null);
     c.pidiendo = false;
     if (typeof u !== 'string' || !u.startsWith('data:image/') || porId(c.id) !== c) return;
+    const f = firmaUrl(u);
+    if (f === c.miniFirma && !c.miniEl.hidden) return;   // same picture: do not reassign src (no decode, no repaint)
+    c.miniFirma = f;
     c.miniEl.src = u; c.miniEl.hidden = false; c.icoEl.hidden = true; c.monoEl.hidden = true; c.el.classList.add('con-mini');
   }
-  const MINI_MS = 3000;
-  setInterval(() => { if (document.hidden) return; for (const c of tarjetas) if (c.tipo === 'app' && visible(c)) refrescarMini(c); }, MINI_MS);
+  // Length plus a sampled hash: cheap, enough to tell two screenshots apart.
+  function firmaUrl(u) {
+    let x = 2166136261; const paso = Math.max(1, Math.floor(u.length / 400));
+    for (let i = 0; i < u.length; i += paso) x = Math.imul(x ^ u.charCodeAt(i), 16777619);
+    return u.length + ':' + (x >>> 0);
+  }
+  // Is the card inside the window and at least ~60 px on screen? (off screen or tiny at a far zoom: no picture needed)
+  function enPantalla(c) {
+    const r = c.el.getBoundingClientRect();
+    return r.width >= 60 && r.height >= 60 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+  }
+  const MINI_MS = 8000;
+  cadaSiVisible(MINI_MS, () => { for (const c of tarjetas) if (c.tipo === 'app' && visible(c) && enPantalla(c)) refrescarMini(c); });
 
+  // Sub-agents this Claude launched (Agent tool): one square each outside the card, on its right, joined to it by a thin line.
+  // Built again only when the list or the card size changes; the running times tick in the 1 s clock below.
+  function pintarSubs(c) {
+    const subs = !c.tipo && Array.isArray(c.subagentes) ? c.subagentes : [];
+    const firma = subs.map((x) => x.id + (x.fin ? '1' : '0')).join(',') + `|${c.caja.w}x${c.caja.h}`;
+    if (firma === c.subsFirma) return;
+    c.subsFirma = firma;
+    if (!subs.length) { if (c.subsEl) { c.subsEl.remove(); c.subsEl = null; } return; }
+    if (!c.subsEl) {
+      c.subsEl = h('div', { class: 'ext-subs', role: 'list', 'aria-label': S.externas.subagentes(0, 0) });
+      c.el.append(c.subsEl);
+    }
+    const cajas = cajasSubs(c.caja.w, c.caja.h, subs.length);
+    const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'ext-subs-lineas'); svg.setAttribute('aria-hidden', 'true');
+    for (const [i, x] of subs.entries()) {
+      const p = document.createElementNS(NS, 'path'); p.setAttribute('d', cajas[i].d); p.setAttribute('class', 'sub-linea' + (x.fin ? ' fin' : '')); svg.append(p);
+    }
+    const vivos = subs.filter((x) => !x.fin).length;
+    c.subsEl.setAttribute('aria-label', S.externas.subagentes(vivos, subs.length));
+    c.subsEl.replaceChildren(svg, ...subs.map((x, i) => h('div', { class: 'ext-sub' + (x.fin ? ' fin' : ''), role: 'listitem',
+      style: { transform: `translate(${cajas[i].x}px, ${cajas[i].y}px)` }, title: [x.desc, x.tipo, x.modelo].filter(Boolean).join(' · ') },
+      h('div', { class: 'es-cab' }, h('i', { class: 'es-punto', 'aria-hidden': 'true' }), h('span', { class: 'es-tipo' }, x.tipo || 'agent')),
+      h('div', { class: 'es-desc' }, x.desc),
+      h('div', { class: 'es-pie' }, x.modelo ? h('span', { class: 'es-mod' }, x.modelo) : '',
+        h('time', { class: 'es-t', 'data-desde': String(x.desde) }, x.fin ? S.externas.subListo : duracion(Date.now() - x.desde))))));
+  }
+
+  // One repaint per frame per card: several view events in a row draw once.
   function pintarVista(c) {
     if (c.tipo) { pintarShell(c); return; }
+    if (c.rafVista) return;
+    c.rafVista = requestAnimationFrame(() => { c.rafVista = 0; if (porId(c.id) === c) dibujarVista(c); });
+  }
+  const nodoEntrada = (e) => e.k === 'u' ? h('div', { class: 'v-u' }, h('span', { class: 'v-sig' }, '>'), h('span', { class: 'v-t' }, e.t))
+    : e.k === 'a' ? h('div', { class: 'v-a' }, e.t)
+    : h('div', { class: 'v-h' + (e.ok === false ? ' mal' : e.ok === true ? ' bien' : ' en-curso') }, h('span', { class: 'v-punto' }, '●'), h('span', { class: 'v-t' }, e.t));
+  function dibujarVista(c) {
     const v = c.vista, cont = c.vivo;
     const abajo = c.pegado !== false;
-    const nodos = [];
     const es = v ? v.entradas.slice(-MAX_MOSTRADAS) : [];
-    for (const e of es) {
-      if (e.k === 'u') nodos.push(h('div', { class: 'v-u' }, h('span', { class: 'v-sig' }, '>'), h('span', { class: 'v-t' }, e.t)));
-      else if (e.k === 'a') nodos.push(h('div', { class: 'v-a' }, e.t));
-      else nodos.push(h('div', { class: 'v-h' + (e.ok === false ? ' mal' : e.ok === true ? ' bien' : ' en-curso') }, h('span', { class: 'v-punto' }, '●'), h('span', { class: 'v-t' }, e.t)));
-    }
+    // Same view as the last drawing (same rev, request and buttons): nothing to rebuild.
+    const sig = `${v ? v.rev : -1}|${v && v.pedido ? JSON.stringify(v.pedido) : ''}|${puedeRecibir(c) ? 1 : 0}|${es.length}`;
+    if (sig === c.vistaSig) { pintarSubs(c); pintarResumen(c); return; }
+    c.vistaSig = sig;
+    // When the entries already drawn did not change, only the new ones at the end are added.
+    const antes = c.entFirmas || [], firmas = es.map((e) => `${e.k}|${e.ok}|${e.t}`);
+    const incremental = antes.length > 0 && antes.length <= firmas.length && antes.every((f, i) => f === firmas[i]) && c.entNodos && c.entNodos.length === antes.length;
+    const nuevas = (incremental ? es.slice(antes.length) : es).map(nodoEntrada);
+    c.entFirmas = firmas; c.entNodos = incremental ? [...c.entNodos, ...nuevas] : nuevas;
+    const nodos = [];   // the tail after the entries: the empty note and the request
     if (!es.length) nodos.push(h('div', { class: 'v-vacio' }, S.externas.sinActividad));
-    const subs = Array.isArray(c.subagentes) ? c.subagentes : [];
-    if (subs.length) {   // sub-agents this Claude launched (Agent tool): one row each, pinned to the bottom of the live view
-      const vivos = subs.filter((x) => !x.fin).length;
-      nodos.push(h('div', { class: 'v-subs', role: 'status', 'aria-label': S.externas.subagentes(vivos, subs.length) },
-        h('div', { class: 'v-subs-t' }, S.externas.subagentes(vivos, subs.length)),
-        ...subs.map((x) => h('div', { class: 'v-sub' + (x.fin ? ' fin' : ''), title: [x.desc, x.tipo, x.modelo].filter(Boolean).join(' · ') },
-          h('span', { class: 'v-punto' }, x.fin ? '✓' : '●'), h('span', { class: 'v-t' }, x.desc),
-          x.modelo ? h('span', { class: 'v-sub-m' }, x.modelo) : '',
-          h('time', { class: 'v-sub-d', 'data-desde': String(x.desde) }, x.fin ? S.externas.subListo : duracion(Date.now() - x.desde))))));
-    }
+    pintarSubs(c);
     const p = v && v.pedido;
     if (p) {
       const cuerpo = p.tipo === 'pregunta'
@@ -125,7 +171,9 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
       nodos.push(h('div', { class: 'v-pedido ' + p.tipo, role: 'alert' }, h('b', { class: 'v-pt' }, p.tipo === 'pregunta' ? S.externas.pidePregunta : S.externas.pidePermiso), ...cuerpo,
         botones ? h('div', { class: 'v-resps' }, ...botones) : '', h('small', { class: 'v-sal' }, botones ? S.externas.oSaltar : S.externas.saltarResponder)));
     }
-    cont.replaceChildren(...nodos);
+    if (incremental) { for (const n of c.colaNodos || []) n.remove(); cont.append(...nuevas, ...nodos); }
+    else cont.replaceChildren(...c.entNodos, ...nodos);
+    c.colaNodos = nodos;
     pintarResumen(c);
     if (abajo) cont.scrollTop = cont.scrollHeight;
     c.sinVista = !v;
@@ -206,7 +254,7 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     if (!c.enCola || c.colaReloj || !listaParaCola(c)) return;
     c.colaReloj = setTimeout(async () => {
       c.colaReloj = null;
-      if (!c.enCola || !listaParaCola(c)) return;
+      if (porId(c.id) !== c || !c.enCola || !listaParaCola(c)) return;   // the card was closed during the pause: nothing goes
       const texto = c.enCola; c.enCola = '';
       const r = await window.paddock.externas.enviar(c.id, texto).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
       if (r && r.ok) avisar(S.externas.colaEnviada(c.nombre), '', 2200);
@@ -229,6 +277,7 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     c.wsEl.hidden = !(c.ventana && c.ventana.ws !== null && c.ventana.ws !== undefined);
     if (!c.wsEl.hidden) { c.wsEl.textContent = S.externas.espacio(c.ventana.wsNombre || c.ventana.ws); c.wsEl.title = S.externas.espacioTitulo(c.ventana.ws, c.ventana.wsNombre); }
     c.irEl.disabled = !c.ventana || !!c.fin;
+    if (c.retomarEl) c.retomarEl.hidden = !puedeRetomar(c);
     c.irEl.title = c.irEl.ariaLabel = c.ventana ? (c.tipo === 'app' ? S.externas.irApp : S.externas.irBoton) : S.externas.sinVentana;
     // A terminal card (Shell, Claude, starting) can always be closed from its ✕: live, it closes the real window (asks first); ended, it just goes.
     c.cerrarEl.hidden = !(c.fin || (c.ventana && c.tipo !== 'app'));
@@ -255,6 +304,18 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     const r = await window.paddock.externas.ir(c.id).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
     c.irEl.classList.remove('yendo');
     if (!r || !r.ok) avisar(S.externas.fallo(r && r.error), 'mal');
+  }
+
+  // Resume: `claude --resume <id>` in a new background terminal (main process). The old card leaves; the new session takes its place and name.
+  async function retomar(c) {
+    if (!puedeRetomar(c) || c.retomando) return;
+    c.retomando = true; c.retomarEl.disabled = true;
+    const r = await window.paddock.externas.retomar(c.id, c.carpeta).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+    c.retomando = false; c.retomarEl.disabled = false;
+    if (!r || !r.ok) { avisar(S.retomar.fallo(r && r.error), 'mal'); return; }
+    avisar(S.retomar.abriendo(c.nombre), '', 3200);
+    retomadas = recordarRetomada(retomadas, c);
+    quitar(c);
   }
 
   // `paddock key close`: ask first, then close the REAL terminal window through the main process (it re-checks the window belongs to the session).
@@ -367,7 +428,8 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
 
   // ---------- create / remove a card ----------
   function crear(x) {
-    const guardada = memoria.get(x.id);
+    let guardada = memoria.get(x.id);
+    if (!guardada) { const he = heredar(retomadas, x); retomadas = he.lista; if (he.guardada) guardada = he.guardada; }   // after Resume
     const espacio = guardada && guardada.espacio ? guardada.espacio : espacioActivo();
     const proyecto = x.proyecto || x.carpeta || '';
     // A new card without a saved place goes next to the cards of its project; a saved place always wins.
@@ -378,7 +440,8 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     const nombre = tipo === 'shell' ? (x.titulo || 'Shell') : tipo === 'app' ? (x.nombre || 'App') : tipo ? 'Claude' : elegirAlias(guardada && guardada.nombre, [...usados(), ...tarjetas.filter((t) => !t.tipo).map((t) => t.nombre)]);
     const c = { id: x.id, n: x.n, tipo, subagentes: x.subagentes || [], titulo: x.titulo || '', proyecto, nombre, tarea: x.tarea || '', puedeOrdenes: !!x.puedeOrdenes, carpeta: x.carpeta, estado: x.estado, necesita: x.necesita, desde: tipo ? x.desde : desdeEstado(null, x), ventana: x.ventana, espera: x.espera || '', confiar: !!x.confiar, enCola: '',
       fin: null, fijada: !!(guardada && guardada.fija && tipo), caja, espacio, antes: null, vistaAntes: null, total: false, vista: null, pegado: true, agente: ag, yendo: false };
-    c.equipo = (guardada && guardada.equipo) || null;   // team (group) this card belongs to, saved with the board
+    c.equipo = (guardada && guardada.equipo) || null;
+    c.nombreHeredado = (guardada && guardada.nombre) || '';   // a starting card that took the place of a resumed one keeps its name   // team (group) this card belongs to, saved with the board
     c.numEl = h('span', { class: 'num-cab', hidden: true });
     c.nombreEl = h('b', { class: 'nombre' }, c.nombre);
     c.tareaEl = h('span', { class: 'ext-tarea', hidden: true });
@@ -454,8 +517,10 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     c.atascoEl = h('span', { class: 'insignia-atasco', hidden: true, role: 'status' }, S.atasco.insignia);   // working but its transcript has not grown for a while
     c.costoEl = h('span', { class: 'ext-ctx ext-costo', hidden: true });
     c.tiempoEl = h('time', { class: 'ext-tiempo' });
+    c.puertosEl = h('span', { class: 'puertos-chips', hidden: true });   // servers (ports) of this agent: see puertos.js
     c.chip = h('span', { class: 'chip' }, h('i'), h('span', {}, ''));
     c.irEl = h('button', { class: 'b-cab b-ir', on: { click: (e) => { e.stopPropagation(); saltar(c); } } }, icono('externa', 14));
+    c.retomarEl = h('button', { class: 'b-cab b-retomar', type: 'button', hidden: true, title: S.retomar.titulo, 'aria-label': S.retomar.titulo, on: { click: (e) => { e.stopPropagation(); retomar(c); } } }, icono('play', 12), S.retomar.boton);   // a starting card becomes a session later: always built, shown only when it can resume
     c.cerrarEl = h('button', { class: 'b-cab', hidden: true, title: S.externas.cerrarTarjeta, 'aria-label': S.externas.cerrarTarjeta, on: { click: (e) => { e.stopPropagation(); if (c.fin) quitar(c); else cerrarVentana(c); } } }, icono('cerrar', 14));
     // An app card: Minimize hides the window (the app keeps running, e.g. music keeps playing); its dock icon brings it back.
     c.minEl = tipo === 'app' ? h('button', { class: 'b-cab b-min', title: S.externas.minimizar, 'aria-label': S.externas.minimizar, on: { click: async (e) => {
@@ -465,7 +530,7 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     } } }, icono('minimizar', 14)) : '';
     c.filaBtn = h('button', { class: 'b-cab b-fila', hidden: true, title: S.filas.menu, 'aria-label': S.filas.menu, on: { click: (e) => { e.stopPropagation(); alFila(c); } } }, icono('lista', 14));
     c.fuera = h('span', { class: 'ext-insignia', title: tipo === 'app' ? S.externas.fueraApp : S.externas.fuera }, icono('externa', 11));
-    c.cab = h('header', { class: 'cab' }, fichaAgente(ag, 18), c.numEl, c.nombreEl, c.tareaEl, c.fuera, c.ordEl, c.wsEl, c.sub, h('span', { class: 'hueco' }), c.atascoEl, c.costoEl, c.ctxEl, c.tiempoEl, c.chip, h('span', { class: 'botones' }, c.filaBtn, c.minEl, c.irEl, c.cerrarEl));
+    c.cab = h('header', { class: 'cab' }, fichaAgente(ag, 18), c.numEl, c.nombreEl, c.tareaEl, c.fuera, c.ordEl, c.wsEl, c.sub, h('span', { class: 'hueco' }), c.atascoEl, c.costoEl, c.ctxEl, c.tiempoEl, c.puertosEl, c.chip, h('span', { class: 'botones' }, c.retomarEl, c.filaBtn, c.minEl, c.irEl, c.cerrarEl));
     c.vivo = h('div', { class: 'ext-vivo', role: 'log', 'aria-live': 'off', 'aria-label': S.externas.aria });
     // Big cards: what you asked and what it does now (same as the Pit wall), right under the header.
     c.resPedEl = h('div', { class: 'r-linea' }); c.resAhoraEl = h('div', { class: 'r-linea' });
@@ -501,6 +566,8 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     if (c.antes && c.total) restaurarGrande(c, false);
     if (enfocada === c) enfocada = null;
     tarjetas.splice(tarjetas.indexOf(c), 1);
+    if (c.colaReloj) { clearTimeout(c.colaReloj); c.colaReloj = null; }
+    if (c.rafVista) { cancelAnimationFrame(c.rafVista); c.rafVista = 0; }
     c.el.remove(); if (c.cable) c.cable.remove(); if (c.pulso) c.pulso.remove();
     if (c.tipo || !c.fijada || c.fin) memoria.delete(c.id);
     alQuitada(c);
@@ -537,7 +604,7 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     for (const { de, a } of renombrarPendientes(tarjetas, lista)) {   // the pending card is the session now: same place, same card
       const c = porId(de); if (!c) continue;
       const g = memoria.get(de); memoria.delete(de);
-      c.id = a; c.tipo = ''; c.nombre = elegirAlias(g && g.nombre, [...usados(), ...tarjetas.filter((t) => t !== c && !t.tipo).map((t) => t.nombre)]);
+      c.id = a; c.tipo = ''; c.nombre = elegirAlias((g && g.nombre) || c.nombreHeredado, [...usados(), ...tarjetas.filter((t) => t !== c && !t.tipo).map((t) => t.nombre)]);
       c.el.dataset.id = 'ext:' + a; c.el.dataset.externa = a; c.fijada = false;
       recordar(c);
       window.paddock.externas.vista(a).then((v) => { if (v && porId(a) === c && !c.vista) { c.vista = v; pintarVista(c); } }).catch(() => {});
@@ -549,7 +616,7 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
       if (c.fin) { c.fin = null; c.el.classList.remove('terminada'); }   // the same session came back
       Object.assign(c, { n: x.n, subagentes: x.subagentes || [], titulo: x.titulo || '', proyecto: x.proyecto || x.carpeta || c.proyecto, tarea: x.tarea || '', puedeOrdenes: !!x.puedeOrdenes, carpeta: x.carpeta, estado: x.estado, atascado: x.atascado === true, necesita: x.necesita, desde: x.tipo ? x.desde : desdeEstado(c, x), ventana: x.ventana, espera: x.espera || '' });
       if (x.tipo === 'pendiente') { if (!x.confiar) c.confiando = false; c.confiar = !!x.confiar && !c.confiando; }
-      pintarEstado(c); if (c.tipo) pintarShell(c); else if (c.vista) { c.vista.pedido = c.vista.pedido && x.estado === 'necesita' ? c.vista.pedido : null; pintarVista(c); }
+      pintarEstado(c); pintarSubs(c); if (c.tipo) pintarShell(c); else if (c.vista) { c.vista.pedido = c.vista.pedido && x.estado === 'necesita' ? c.vista.pedido : null; pintarVista(c); }
       vaciarCola(c);
     }
     for (const x of r.nuevas) crear(x);
@@ -564,14 +631,14 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
     c.vista = v; pintarVista(c);
   }
   // Ended cards go away after the grace period; the "time in state" label ticks.
-  const reloj = setInterval(() => {
+  const reloj = cadaSiVisible(1000, () => {
     const ahora = Date.now();
     for (const c of [...tarjetas]) {
       if (c.fin) { if (!c.fijada && ahora - c.fin >= GRACIA_MS) quitar(c); continue; }
-      if (c.desde) c.tiempoEl.textContent = duracion(ahora - c.desde);
-      for (const t of c.vivo.querySelectorAll('.v-sub:not(.fin) .v-sub-d')) t.textContent = duracion(ahora - Number(t.dataset.desde));
+      if (c.desde) { const t = duracion(ahora - c.desde); if (c.tiempoEl.textContent !== t) c.tiempoEl.textContent = t; }
+      if (c.subsEl) for (const t of c.subsEl.querySelectorAll('.ext-sub:not(.fin) .es-t')) { const x = duracion(ahora - Number(t.dataset.desde)); if (t.textContent !== x) t.textContent = x; }
     }
-  }, 1000);
+  });
   window.paddock.externas.alCambiar(poner);
   window.paddock.externas.alVista(alVista);
   window.paddock.externas.lista().then((l) => { if (previa === null) poner(l); }).catch(() => {});

@@ -1,17 +1,23 @@
 // Estimated API-equivalent cost of Claude tokens (USD). Pure functions; the price table is an editable constant.
 // Prices are list prices per million tokens, as of 2026-12 (edit here when Anthropic changes them).
-// Cache write = 1.25x the input price (5-minute cache), cache read = 0.1x. Models are matched by family substring.
+// Cache write = 1.25x the input price (5-minute cache), cache read = 0.1x.
+// Models are matched by the most specific pattern first (generation inside a family differs: Opus 4/4.1 = 15/75, Opus 4.5+ = 5/25;
+// Haiku 3 = 0.25/1.25, Haiku 3.5 = 0.8/4, Haiku 4.5 = 1/5), then by bare family substring (newest generation's price).
+const OPUS_VIEJO = /claude-3-opus|opus-4(?:[-.]([01])(?!\d)|-\d{8}|(?![-.\d]))/;
 const FAMILIAS = Object.freeze([
-  { clave: 'opus', entrada: 5, salida: 25 },
-  { clave: 'sonnet', entrada: 3, salida: 15 },
-  { clave: 'haiku', entrada: 1, salida: 5 },
+  { clave: 'opus-legacy', patron: OPUS_VIEJO, entrada: 15, salida: 75 },
+  { clave: 'opus', patron: /opus/, entrada: 5, salida: 25 },
+  { clave: 'sonnet', patron: /sonnet/, entrada: 3, salida: 15 },
+  { clave: 'haiku-3', patron: /claude-3-haiku|haiku-3(?![-.]?5)/, entrada: 0.25, salida: 1.25 },
+  { clave: 'haiku-3.5', patron: /claude-3[-.]5-haiku|haiku-3[-.]5/, entrada: 0.8, salida: 4 },
+  { clave: 'haiku', patron: /haiku/, entrada: 1, salida: 5 },
 ]);
 const ESCRITURA_CACHE = 1.25, LECTURA_CACHE = 0.1;
 
 // Model id → { entrada, salida, escritura, lectura } (USD per MTok) or null when the family is unknown.
 function precioDe(modelo) {
   const m = String(modelo || '').toLowerCase();
-  const f = FAMILIAS.find((x) => m.includes(x.clave));
+  const f = FAMILIAS.find((x) => x.patron.test(m));
   return f ? { entrada: f.entrada, salida: f.salida, escritura: f.entrada * ESCRITURA_CACHE, lectura: f.entrada * LECTURA_CACHE } : null;
 }
 

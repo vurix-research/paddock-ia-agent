@@ -8,7 +8,7 @@ import { crearTerminal } from './terminal.js';
 import { cajaAgrupada, claveProyecto } from './grupos.js';
 import { lugarLibre, cableNube, nombreLibre, vecinaEn, TAM, MIN, solapan } from './geometria.js';
 import { ESTADOS, SILENCIO_MS, estadoPorSalida, estadoAlSalir, estadoPorHook, proximaQueNecesita } from './estados.js';
-import { crearCola, decidirEntrega, respuestaPara, textoCola, prepararOrden } from './cola.js';
+import { crearCola, decidirEntrega, respuestaPara, textoCola, prepararOrden, entregables } from './cola.js';
 import { ultimasLineas } from './paddock-api.js';
 import { detectarLimite, sinAnsi, horaCorta } from './plan-core.js';
 
@@ -54,12 +54,34 @@ export function crearConsolas({ mundo, cables, tablero, ajustes, agentes, home, 
     // Usage limit: a hook message that says so → Error "back HH:MM". It lasts until the console works again.
     const lim = e.mensaje ? detectarLimite(e.mensaje) : null;
     if (lim) { marcarLimite(c, lim); return; }
-    if (c.limite) { if (e.estado !== 'trabajando') return; limpiarLimite(c); }
+    // A limit lasts until the console works again, or until a real Stop ends a turn (not StopFailure/idle notices, which follow the limit message itself).
+    if (c.limite) { if (e.estado !== 'trabajando' && e.evento !== 'Stop') return; limpiarLimite(c); }
     if (e.sessionId && e.sessionId !== c.sessionId) { c.sessionId = e.sessionId; alGuardar(); }
     if (e.mensaje) c.ultimoMensaje = e.mensaje; // last text a hook delivered (shown in the mission map)
     const nuevo = estadoPorHook(c.estado, e);
     if (nuevo !== c.estado || (nuevo === 'necesita' && e.mensaje && e.mensaje !== c.mensaje)) ponerEstado(c, nuevo, nuevo === 'necesita' ? e.mensaje : '');
   });
+
+  // ---------- fallback: card stuck on Working after Esc or an API error (no Stop arrives) ----------
+  // Conservative: a hooks console that says Working, with ~20 s of PTY silence (a real turn animates a spinner), whose visible screen
+  // ends in an interruption notice or shows no "esc to interrupt" hint plus an empty prompt.
+  const SILENCIO_ATASCADA_MS = 20000;
+  function pantallaInactiva(lineas) {
+    const t = lineas.join('\n');
+    if (/esc to interrupt/i.test(t)) return false;
+    if (/\[Request interrupted|\bInterrupted\b/.test(t)) return true;
+    return lineas.some((l) => /^[\s│|]*[>❯]\s*[│|]?\s*$/.test(l));
+  }
+  function revisarSilencio() {
+    const ahoraMs = performance.now();
+    for (const c of lista) {
+      if (c.agente.estado !== 'hooks-claude' || c.estado !== 'trabajando' || !vivo(c) || c.congelada || c.limite) continue;
+      if (c.ultimoDato === undefined || ahoraMs - c.ultimoDato < SILENCIO_ATASCADA_MS) continue;
+      let lineas; try { lineas = ultimasLineas(c.t.term.buffer.active, 8); } catch { continue; }
+      if (pantallaInactiva(lineas)) ponerEstado(c, 'listo');
+    }
+  }
+  setInterval(revisarSilencio, 5000);
 
   // ---------- stuck agent alert ----------
   // Every few seconds the working Claude consoles go to the main process, which tails their transcripts and answers who has not moved.
@@ -203,7 +225,9 @@ export function crearConsolas({ mundo, cables, tablero, ajustes, agentes, home, 
   }
   function limpiarLimite(c) { c.limite = null; if (c.estado === 'error' && vivo(c)) ponerEstado(c, 'listo'); }
   function vigilarLimite(c, d) {
-    if (c.agente.id === 'shell' || c.limite) return;
+    // Agents with hooks (Claude Code) report the limit through the hook message: its PTY output also carries tool output
+    // (logs, test results saying "rate limit exceeded") that must not turn the card red.
+    if (c.agente.id === 'shell' || c.agente.estado === 'hooks-claude' || c.limite) return;
     c.limTail = ((c.limTail || '') + sinAnsi(d)).slice(-600);
     const lim = detectarLimite(c.limTail);
     if (lim) marcarLimite(c, lim);
@@ -227,12 +251,16 @@ export function crearConsolas({ mundo, cables, tablero, ajustes, agentes, home, 
     setTimeout(() => { if (c.pty === id) window.paddock.pty.escribir(id, '\r'); }, 70); // Enter is sent separately, as when typing
   }
   function entregarCola(c) {
-    const ordenes = c.cola.vaciar(); marcarCola(c);
-    ordenes.forEach((t, i) => setTimeout(() => { if (vivo(c)) escribirOrden(c, t); }, i * 400));
+    const ordenes = entregables(c.cola.vaciarItems(), c.estado); marcarCola(c);
+    ordenes.forEach((o, i) => setTimeout(() => {
+      if (!vivo(c)) return;
+      if (o.tipo === 'tecla') { if (c.estado === 'necesita') window.paddock.pty.escribir(c.pty, o.texto); }   // never typed as a prompt
+      else escribirOrden(c, o.texto);
+    }, i * 400));
   }
   // → 'enviada' (sent) | 'en cola' (queued) | 'rechazada' (rejected)
   function enviar(c, texto, { deEquipo = false } = {}) {
-    if (c.congelada && vivo(c)) { c.cola.encolar(texto); marcarCola(c); return 'en cola'; }   // paused: it goes out after Resume
+    if (c.congelada && vivo(c)) { c.cola.encolar(texto, c.estado === 'necesita' && respuestaPara(texto).tipo === 'tecla' ? 'tecla' : 'texto'); marcarCola(c); return 'en cola'; }   // paused: it goes out after Resume
     const r = decidirEntrega({ vivo: vivo(c), estado: c.estado, deEquipo, texto });
     if (r === 'enviar') { escribirOrden(c, texto); return 'enviada'; }
     if (r === 'responder') {   // It asks you something: the text is the answer (one key for 1-9 / y / n, otherwise text + Enter)
@@ -240,7 +268,7 @@ export function crearConsolas({ mundo, cables, tablero, ajustes, agentes, home, 
       if (a.tipo === 'tecla') window.paddock.pty.escribir(c.pty, a.dato); else escribirOrden(c, a.dato);
       return 'enviada';
     }
-    if (r === 'encolar') { c.cola.encolar(texto); marcarCola(c); return 'en cola'; }
+    if (r === 'encolar') { c.cola.encolar(texto, 'tecla'); marcarCola(c); return 'en cola'; }
     return 'rechazada';
   }
 
@@ -317,6 +345,7 @@ export function crearConsolas({ mundo, cables, tablero, ajustes, agentes, home, 
     if (!porId.has(c.id) || porId.get(c.id) !== c) return;   // closed before it started
     c.cartel && quitarCartel(c);
     c.codigo = 0; c.limite = null; c.limTail = '';
+    const ronda = c.arrancando = (c.arrancando || 0) + 1;   // start token: a restart while pty.crear is in flight supersedes this start
     ponerEstado(c, 'listo');
     const { cols, rows } = c.t.medir();
     try {
@@ -324,11 +353,13 @@ export function crearConsolas({ mundo, cables, tablero, ajustes, agentes, home, 
       const preparar = c.preparar === true; c.preparar = false;   // a new worktree's setup command: only on its very first start
       const r = await window.paddock.pty.crear(c.agente.id, c.cwd, cols, rows, c.id, retomar ? (c.sessionId || true) : false, orq, c.perfil || '', c.memoria, preparar);
       if (porId.get(c.id) !== c) { window.paddock.pty.cerrar(r.id); return; }   // closed while the process was starting: do not leave it running unseen
+      if (c.arrancando !== ronda || vivo(c)) { window.paddock.pty.cerrar(r.id); return; }   // superseded by a restart (or another PTY is already attached): close the surplus
       if (r.primeraVez) alAviso(S.perfiles.primerUso(nombrePerfil(c), c.agente.nombre));
       c.pty = r.id; c.pid = r.pid || null; c.cwd = r.cwd; porPty.set(r.id, c); c.briefing = r.briefing || c.briefingInicial || ''; c.briefingInicial = '';
       c.sub.textContent = `${c.agente.nombre} · ${base(c.cwd) || '/'}`; c.sub.title = corta(c.cwd, home);
       window.paddock.pty.tamano(r.id, c.t.term.cols, c.t.term.rows);
     } catch (err) {
+      if (c.arrancando !== ronda) return;   // a newer start owns the card now
       const msj = String(err && err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
       c.t.escribir(`\x1b[31m${msj}\x1b[0m\r\n\x1b[2m${S.consola.revisarComando}\x1b[0m\r\n`);
       c.codigo = 0; ponerEstado(c, 'error');
@@ -474,6 +505,7 @@ export function crearConsolas({ mundo, cables, tablero, ajustes, agentes, home, 
     c.repoEl = h('span', { class: 'repo-chip', hidden: true });   // "2 in repo": another Claude session works in the same git repo (see app.js)
     c.ctxEl = h('i', { class: 'ctx-barra', hidden: true });
     c.atascoEl = h('span', { class: 'insignia-atasco', hidden: true, role: 'status' }, S.atasco.insignia);   // working but no transcript growth for a while
+    c.puertosEl = h('span', { class: 'puertos-chips', hidden: true });   // servers (ports) of this agent: see puertos.js
     c.insignias = h('span', { class: 'insignias' });   // loop / handoff badges (filled by their modules)
     c.orqEl = c.orq ? h('span', { class: 'insignia-orq', title: S.orq.insigniaTitulo }, icono('conectar', 11), S.orq.insignia) : '';
     c.franja = c.orq ? h('div', { class: 'orq-franja' }) : '';
@@ -481,7 +513,7 @@ export function crearConsolas({ mundo, cables, tablero, ajustes, agentes, home, 
     const botonT4 = (ic, titulo, fn) => h('button', { class: 'b-cab2', title: titulo, 'aria-label': titulo, on: { click: (e) => { e.stopPropagation(); fn(e.currentTarget); } } }, icono(ic, 14));
     // Connect and ⋯ menu buttons live in their own group so the original four keep their positions in .botones
     c.numEl = h('span', { class: 'num-cab', hidden: true });
-    c.cab = h('header', { class: 'cab' }, fichaAgente(agente, 18), c.numEl, c.nombreEl, c.orqEl, c.rolEl, c.perfilEl, c.sub, h('span', { class: 'hueco' }), c.colaEl, c.insignias, c.atascoEl, c.repoEl, c.gitEl, c.chip,
+    c.cab = h('header', { class: 'cab' }, fichaAgente(agente, 18), c.numEl, c.nombreEl, c.orqEl, c.rolEl, c.perfilEl, c.sub, h('span', { class: 'hueco' }), c.colaEl, c.insignias, c.puertosEl, c.atascoEl, c.repoEl, c.gitEl, c.chip,
       h('span', { class: 'botones botones-t4' }, c.orq ? botonT4('conectar', S.orq.conectarTitulo, () => alConectar(c)) : '', botonT4('menu', S.menuCab.boton, (el) => alMenu(c, el))),
       h('span', { class: 'botones' }, boton('etiqueta', S.consola.rol, () => editarRol(c)), boton('reiniciar', S.consola.reiniciar, () => reiniciar(c)), boton('duplicar', S.consola.duplicar, () => duplicar(c)), boton('cerrar', S.consola.cerrar, () => cerrar(c))));
     c.cab.append(c.ctxEl);

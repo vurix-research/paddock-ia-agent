@@ -3,26 +3,27 @@
    for depth. Color says whose line it is (accent = the core, bone white = between terminals, amber/red/grey = state), the
    pattern says the state, the motion says which way the data goes. Width follows the zoom but never drops below a
    readable minimum on screen (--g = 1 screen px in world units). Every line ends on a filled glowing bead. */
-#cables { --g: calc(1px / var(--z, 1)); --sombra: drop-shadow(0 calc(5 * var(--g)) calc(7 * var(--g)) rgba(0, 0, 0, 0.75)); }
+#cables { --g: calc(1px / var(--z, 1)); }
+/* No drop-shadow filters on animated paths (each repaint re-runs the blur); the energy lines are drawn by WebGL anyway. */
 .cable { stroke-linecap: round; marker-end: url(#puerto); animation: none; }
 /* Connected / idle: fine glowing dots that breathe */
 .cable, .cable.listo { stroke: color-mix(in srgb, var(--acento) 55%, #fff 45%); stroke-width: max(calc(2.6 * var(--g)), 3px); stroke-dasharray: 0.1 calc(12 * var(--g)); animation: respira-linea 4.2s ease-in-out infinite, marcha 2.4s linear infinite;
-  filter: var(--sombra) drop-shadow(0 0 calc(2 * var(--g)) var(--acento)) drop-shadow(0 0 calc(6 * var(--g)) color-mix(in srgb, var(--acento) 55%, transparent)); }
+ }
 /* Data flowing: neon beam (hot core + red glow layers) with packets of light running on .cable-pulso */
 .cable.trabajando { stroke: #FFD9D2; stroke-width: max(calc(2.2 * var(--g)), 2.6px); stroke-dasharray: none; animation: zumbido 0.9s ease-in-out infinite;
-  filter: var(--sombra) drop-shadow(0 0 calc(1.5 * var(--g)) var(--acento)) drop-shadow(0 0 calc(4 * var(--g)) var(--acento)) drop-shadow(0 0 calc(12 * var(--g)) color-mix(in srgb, var(--acento) 55%, transparent)) drop-shadow(0 0 calc(30 * var(--g)) color-mix(in srgb, var(--acento) 25%, transparent)); }
+ }
 .cable.foco { stroke-width: max(calc(2.4 * var(--g)), 2.8px); }
 /* Needs you: amber dots, the bead beats */
 .cable.necesita { stroke: #FFE2A8; stroke-width: max(calc(2.6 * var(--g)), 3px); stroke-dasharray: 0.1 calc(6 * var(--g)) 0.1 calc(18 * var(--g)); marker-end: url(#puerto-ambar); animation: marcha-doble 0.9s linear infinite, respira-linea 1.2s ease-in-out infinite;
-  filter: var(--sombra) drop-shadow(0 0 calc(2 * var(--g)) var(--ambar)) drop-shadow(0 0 calc(7 * var(--g)) color-mix(in srgb, var(--ambar) 60%, transparent)); }
+ }
 /* Error: broken neon, two dry blinks */
 .cable.error { stroke: #FFD0CC; stroke-width: max(calc(1.8 * var(--g)), 2.2px); stroke-dasharray: max(calc(18 * var(--g)), 18px) max(calc(8 * var(--g)), 8px) max(calc(3 * var(--g)), 3px) max(calc(8 * var(--g)), 8px); marker-end: url(#puerto-rojo); animation: parpadeo-error 1.8s steps(1) infinite, tiron 0.6s steps(3) infinite;
-  filter: var(--sombra) drop-shadow(0 0 calc(2 * var(--g)) var(--rojo-fuerte)) drop-shadow(0 0 calc(8 * var(--g)) color-mix(in srgb, var(--rojo-fuerte) 60%, transparent)); }
+ }
 /* Ended / paused: a quiet thin grey hairline */
-.cable.detenida, .cable.pausada { stroke: color-mix(in srgb, var(--acento) 45%, #3a1512); stroke-width: max(calc(2 * var(--g)), 2.4px); stroke-dasharray: none; marker-end: url(#puerto-gris); animation: zumbido 5s ease-in-out infinite; filter: var(--sombra) drop-shadow(0 0 calc(5 * var(--g)) color-mix(in srgb, var(--acento) 30%, transparent)); }
+.cable.detenida, .cable.pausada { stroke: color-mix(in srgb, var(--acento) 45%, #3a1512); stroke-width: max(calc(2 * var(--g)), 2.4px); stroke-dasharray: none; marker-end: url(#puerto-gris); animation: zumbido 5s ease-in-out infinite; }
 /* Packets of light: small white-hot beads with a wide glow (three per line), only while data flows */
 .cable-pulso { stroke: #fff; stroke-width: max(calc(4 * var(--g)), 4.5px); stroke-dasharray: 0.01 33.32; stroke-linecap: round; animation: chispas 1.6s linear infinite;
-  filter: drop-shadow(0 0 calc(2 * var(--g)) #fff) drop-shadow(0 0 calc(6 * var(--g)) #FFB3A8) drop-shadow(0 0 calc(16 * var(--g)) var(--acento)) drop-shadow(0 0 calc(32 * var(--g)) color-mix(in srgb, var(--acento) 50%, transparent)); }
+ }
 .cable:not(.trabajando) + .cable-pulso { display: none; }
 @keyframes chispas { from { stroke-dashoffset: 33.33; } to { stroke-dashoffset: 0; } }
 @keyframes marcha { from { stroke-dashoffset: 0; } to { stroke-dashoffset: calc(-12px / var(--z, 1)); } }
@@ -42,22 +43,22 @@
 @keyframes late-puerto { 0%, 100% { transform: scale(1); opacity: 0.6; } 50% { transform: scale(1.5); opacity: 1; } }
 /* Terminal → note: a fine neon thread out of the cloud, with light packets flowing into the card */
 .hilo-nota { fill: none; stroke: #FFC9C0; stroke-width: max(calc(2 * var(--g)), 2.2px); stroke-linecap: round; marker-end: url(#puerto); pointer-events: none;
-  filter: var(--sombra) drop-shadow(0 0 calc(2 * var(--g)) var(--acento)) drop-shadow(0 0 calc(8 * var(--g)) color-mix(in srgb, var(--acento) 50%, transparent)); }
+ }
 .hilo-nota-chispa, .hilo-par-chispa { fill: none; stroke-linecap: round; pointer-events: none; animation: chispas 1.6s linear infinite; }
-.hilo-nota-chispa { stroke: #fff; stroke-width: max(calc(3.4 * var(--g)), 3.8px); stroke-dasharray: 0.01 33.32; filter: drop-shadow(0 0 calc(2 * var(--g)) #fff) drop-shadow(0 0 calc(10 * var(--g)) var(--acento)); }
+.hilo-nota-chispa { stroke: #fff; stroke-width: max(calc(3.4 * var(--g)), 3.8px); stroke-dasharray: 0.01 33.32; }
 /* Terminal ↔ terminal working on the same note: bone-white neon dashes, two light packets crossing */
 .hilo-par { fill: none; stroke: #F4EEE8; stroke-width: max(calc(2 * var(--g)), 2.2px); stroke-dasharray: max(calc(14 * var(--g)), 14px) max(calc(10 * var(--g)), 10px); stroke-linecap: round; marker-start: url(#puerto-hueso); marker-end: url(#puerto-hueso); pointer-events: none;
-  filter: var(--sombra) drop-shadow(0 0 calc(3 * var(--g)) rgba(237, 230, 224, 0.7)) drop-shadow(0 0 calc(10 * var(--g)) rgba(237, 230, 224, 0.3)); animation: guiones-par 2.4s linear infinite; }
-.hilo-par-chispa { stroke: #fff; stroke-width: max(calc(4 * var(--g)), 4.5px); stroke-dasharray: 0.01 99.99; animation-name: chispa-par; animation-duration: 2.4s; filter: drop-shadow(0 0 calc(3 * var(--g)) #fff) drop-shadow(0 0 calc(12 * var(--g)) rgba(237, 230, 224, 0.7)); }
+ animation: guiones-par 2.4s linear infinite; }
+.hilo-par-chispa { stroke: #fff; stroke-width: max(calc(4 * var(--g)), 4.5px); stroke-dasharray: 0.01 99.99; animation-name: chispa-par; animation-duration: 2.4s; }
 .hilo-par-chispa.vuelta { animation-direction: reverse; }
 /* Terminal ↔ terminal with a Claude session in the same git repo: fine teal strands, packets crossing */
 .hilo-repo { fill: none; stroke: #4CC3D0; stroke-width: max(calc(2 * var(--g)), 2.2px); stroke-dasharray: max(calc(4 * var(--g)), 4px) max(calc(7 * var(--g)), 7px); stroke-linecap: round; marker-start: url(#puerto-cian); marker-end: url(#puerto-cian); pointer-events: none;
-  filter: var(--sombra) drop-shadow(0 0 calc(3 * var(--g)) rgba(76, 195, 208, 0.7)) drop-shadow(0 0 calc(10 * var(--g)) rgba(76, 195, 208, 0.3)); animation: guiones-par 2s linear infinite; }
+ animation: guiones-par 2s linear infinite; }
 .hilo-repo-chispa { fill: none; stroke: #D8FBFF; stroke-width: max(calc(4 * var(--g)), 4.5px); stroke-linecap: round; pointer-events: none; stroke-dasharray: 0.01 99.99; animation: chispa-par 2s linear infinite;
-  filter: drop-shadow(0 0 calc(3 * var(--g)) #fff) drop-shadow(0 0 calc(12 * var(--g)) rgba(76, 195, 208, 0.8)); }
+ }
 .hilo-repo-chispa.vuelta { animation-direction: reverse; }
 .hilo-choque { fill: none; stroke: #FF4B3E; stroke-width: max(calc(3 * var(--g)), 3px); stroke-linecap: round; marker-start: url(#puerto-rojo); marker-end: url(#puerto-rojo); pointer-events: none;
-  filter: var(--sombra) drop-shadow(0 0 calc(4 * var(--g)) rgba(255, 75, 62, 0.8)); }
+  filter: drop-shadow(0 0 calc(4 * var(--g)) rgba(255, 75, 62, 0.8)); }
 .hilo-choque-chispa { fill: none; stroke: #FFE1DC; stroke-width: max(calc(4 * var(--g)), 4.5px); stroke-linecap: round; pointer-events: none; stroke-dasharray: 0.01 99.99; animation: chispa-par 1.2s linear infinite; }
 .hilo-choque-chispa.vuelta { animation-direction: reverse; }
 /* The label in the middle of a red line: which file both sessions are editing. */
@@ -72,9 +73,24 @@ html.claro .hilo-par { stroke: rgba(40, 40, 46, 0.6); }
 html.claro .hilo-repo { stroke: #17909C; }
 body.modo-foco .hilo-nota-chispa, body.modo-foco .hilo-par-chispa, body.modo-foco .hilo-repo-chispa, body.modo-foco .hilo-choque-chispa { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { .cable, .hilo-par, .hilo-repo, .hilo-nota-chispa, .hilo-par-chispa, .hilo-repo-chispa, #puerto-ambar .puerto-halo { animation: none; } .hilo-nota-chispa, .hilo-par-chispa, .hilo-repo-chispa { display: none; } }
-/* With WebGL the lines are drawn in the cloud canvas (lineas3d.js): the SVG paths stay as data and hit areas only. */
+/* With WebGL the lines are drawn in the cloud canvas (lineas3d.js): the SVG paths stay in the DOM only as data (their d and class),
+   so nothing is painted, animated or marker-decorated on the CPU side. */
 #cables.gl path.cable, #cables.gl .cable-pulso, #cables.gl .hilo-nota, #cables.gl .hilo-nota-chispa, #cables.gl .hilo-par, #cables.gl .hilo-par-chispa, #cables.gl .hilo-repo, #cables.gl .hilo-repo-chispa, #cables.gl .hilo-choque, #cables.gl .hilo-choque-chispa {
-  stroke: none !important; filter: none !important; marker: none !important; animation: none !important; }
+  display: none; }
+
+/* While the view is panned/zoomed (body.moviendo-vista, set by tablero.js and removed 150 ms after the gesture): cable animations
+   freeze and the frosted glass over the board turns near-opaque with no backdrop blur (a blur re-samples what moves behind it).
+   The zoom control and the order bar keep their blur. */
+body.moviendo-vista .cable, body.moviendo-vista .cable-pulso, body.moviendo-vista .hilo-par, body.moviendo-vista .hilo-repo, body.moviendo-vista .hilo-choque-chispa,
+body.moviendo-vista .hilo-nota-chispa, body.moviendo-vista .hilo-par-chispa, body.moviendo-vista .hilo-repo-chispa, body.moviendo-vista .cable-relay,
+body.moviendo-vista .puerto-halo { animation-play-state: paused; }
+body.moviendo-vista :is(.pildora, .riel, .dock-apps, .banner-retomar, .sel-barra, .aviso-foco, .barra-lapiz, .aviso-nuevas, .flotante, .menciones, .menu-app, .agregar-app, .plan-pop, .uso-tip, #nota-tip, .cajon, .cajon-tab, .edit-cab, .edit-bandeja, .aviso-barra, .pista-respuesta, .reenviar-flotante, .ext-ro, .panel, .mapa):not(.orden-pildora, .zoom) {
+  --mat-cromo: rgba(30, 30, 34, 0.94); --mat-menu: rgba(28, 28, 32, 0.96); --mat-panel: rgba(26, 26, 30, 0.97);
+  --vidrio: rgba(28, 28, 30, 0.94); --vidrio-fuerte: rgba(24, 24, 26, 0.96); --vidrio-v5: rgba(30, 30, 33, 0.94); --vidrio-v5-fuerte: rgba(26, 26, 29, 0.96);
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html.claro body.moviendo-vista :is(.pildora, .riel, .dock-apps, .banner-retomar, .sel-barra, .aviso-foco, .barra-lapiz, .aviso-nuevas, .flotante, .menciones, .menu-app, .agregar-app, .plan-pop, .uso-tip, #nota-tip, .cajon, .cajon-tab, .edit-cab, .edit-bandeja, .aviso-barra, .pista-respuesta, .reenviar-flotante, .ext-ro, .panel, .mapa):not(.orden-pildora, .zoom) {
+  --mat-cromo: rgba(255, 255, 255, 0.96); --mat-menu: rgba(255, 255, 255, 0.97); --mat-panel: rgba(252, 252, 253, 0.98);
+  --vidrio: rgba(255, 255, 255, 0.96); --vidrio-fuerte: rgba(255, 255, 255, 0.97); --vidrio-v5: rgba(255, 255, 255, 0.96); --vidrio-v5-fuerte: rgba(255, 255, 255, 0.97); }
 
 /* Outside card that takes orders: a line to write to it at the bottom (with a microphone); the live view stops above it. */
 .consola.externa.con-ordenes .ext-vivo { bottom: calc(var(--linea-h, 28px) + 12px); }
@@ -111,14 +127,24 @@ body.modo-foco .hilo-nota-chispa, body.modo-foco .hilo-par-chispa, body.modo-foc
 .sh-confiar { margin-top: 6px; }
 .sh-cola { margin-top: 6px; max-width: 100%; opacity: .75; text-align: left; white-space: pre-wrap; overflow: hidden; max-height: 5.2em; }
 /* Sub-agents a Claude launched (Agent tool), pinned to the bottom of the live view */
-.ext-vivo .v-subs { position: sticky; bottom: -10px; margin: 10px -11px -10px; padding: 6px 11px 8px; background: var(--consola); border-top: 1px solid var(--borde-2); font: 500 11.5px/16px var(--sans); color: var(--tx-2); }
-.ext-vivo .v-subs-t { font-weight: 650; color: var(--tx-3); margin-bottom: 2px; }
-.ext-vivo .v-sub { display: flex; gap: 7px; align-items: baseline; }
-.ext-vivo .v-sub .v-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--tx); }
-.ext-vivo .v-sub .v-punto { flex: none; color: #E8C27A; }
-.ext-vivo .v-sub.fin .v-punto { color: var(--tx-3); }
-.ext-vivo .v-sub.fin .v-t { color: var(--tx-3); }
-.ext-vivo .v-sub-m, .ext-vivo .v-sub-d { flex: none; font: 500 11px/16px var(--mono); color: var(--tx-3); }
+/* Sub-agent squares: outside the session card, on its right, each joined to it by a thin line (externas.js pintarSubs). */
+.ext-subs { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+.ext-subs-lineas { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
+.sub-linea { fill: none; stroke: #CFC8C2; stroke-width: 1.5px; stroke-linecap: round; marker-start: url(#puerto-hueso); marker-end: url(#puerto-hueso); }
+.sub-linea.fin { stroke-dasharray: 3 5; opacity: 0.55; }
+.ext-sub { position: absolute; left: 0; top: 0; width: 92px; height: 92px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 7px 8px;
+  border: 1px solid var(--borde-3, rgba(255, 255, 255, 0.16)); border-radius: 8px; background: var(--consola); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  font: 500 10.5px/13px var(--sans); color: var(--tx); pointer-events: auto; cursor: default; transition: opacity 0.3s var(--ease); }
+.ext-sub.fin { opacity: 0.55; }
+.ext-sub .es-cab { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.ext-sub .es-punto { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #E8C27A; animation: sub-late 1.6s ease-in-out infinite; }
+.ext-sub.fin .es-punto { background: var(--tx-3); animation: none; }
+.ext-sub .es-tipo { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 600 10px/12px var(--mono); color: var(--tx-3); }
+.ext-sub .es-desc { flex: 1; min-height: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.ext-sub .es-pie { display: flex; justify-content: space-between; gap: 4px; font: 500 9.5px/12px var(--mono); color: var(--tx-3); white-space: nowrap; overflow: hidden; }
+@keyframes sub-late { 50% { opacity: 0.35; } }
+body.modo-foco .ext-sub .es-punto { animation: none; }
+@media (prefers-reduced-motion: reduce) { .ext-sub .es-punto { animation: none; } }
 
 /* Stuck agent alert: amber "stuck?" badge in the header of a working console / outside card whose transcript has not grown */
 .insignia-atasco { flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 8px; font: 600 11px/1 var(--sans); letter-spacing: 0.03em; white-space: nowrap;

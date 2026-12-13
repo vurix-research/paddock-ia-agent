@@ -21,3 +21,11 @@ export const corta = (ruta, home) => (home && ruta && (ruta === home || ruta.sta
 export const recortar = (s, max = 40) => (s && s.length > max ? '…' + s.slice(s.length - max + 1) : s || '');
 export const base = (ruta) => (ruta ? ruta.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || ruta : '');
 export const sinMovimiento = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// setInterval that does not run while the window is hidden, and runs once as soon as it is visible again. → stop function.
+export function cadaSiVisible(ms, fn) {
+  let atrasado = false;
+  const id = setInterval(() => { if (document.hidden) { atrasado = true; return; } atrasado = false; fn(); }, ms);
+  const volver = () => { if (!document.hidden && atrasado) { atrasado = false; fn(); } };
+  document.addEventListener('visibilitychange', volver);
+  return () => { clearInterval(id); document.removeEventListener('visibilitychange', volver); };
+}

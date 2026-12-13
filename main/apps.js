@@ -198,10 +198,10 @@ function armarBloques(apps, clients, desde = 1) {
 const sinBloques = (lista, apps) => { const b = new Set((Array.isArray(apps) ? apps : []).filter((a) => a && a.bloque).map((a) => a.id)); return lista.filter((e) => !(b.has(e.id) && e.estado !== 'closed' && e.ws !== MINIMIZADO)); };   // a minimized block app is back in the dock
 
 // hypr = { disponible, run(args[]) }, zoom = crearZoom(...). ejecutarAbrir / lanzar can be faked in tests.
-function crearApps({ hypr, zoom, leerApps = () => defectoApps(), alCambiar = () => {}, intervaloMs = 2000, esperaMs = ESPERA_MS, pausaMs = 400,
+function crearApps({ hypr, zoom, leerApps = () => defectoApps(), alCambiar = () => {}, intervaloMs = 2000, lentoMs = 5000, lenta = () => require('./terminales').ventanaLenta(), esperaMs = ESPERA_MS, pausaMs = 400,
   env = () => process.env, lanzar = lanzarReal, abrirUrl = abrirUrlReal, proceso = conCache((n) => hayProceso(n), 10000), ahora = Date.now,
   dirsDesktop = () => require('./iconos-app').dirsDesktopPorDefecto(), instalada = null, clasesTerminal = () => require('./terminales').CLASES_TERMINAL, nombreDe = nombreDeClase } = {}) {
-  let lista = [], firma = '', reloj = null, ocupado = false, ultimosClientes = null;
+  let lista = [], firma = '', reloj = null, ocupado = false, ultimosClientes = null, ultimoTick = 0;
   const enPath = conCache((k) => { const i = k.indexOf('\0'); return enPathReal(k.slice(i + 1), k.slice(0, i)); }, 60000, ahora);
   const conDesktop = conCache((id) => { const a = apps().find((x) => x.id === id); if (!a) return false; try { return !!require('./iconos-app').buscarDesktop(a, dirsDesktop()); } catch { return false; } }, 60000, ahora);
   const estaInstalada = instalada || ((a) => {
@@ -215,6 +215,7 @@ function crearApps({ hypr, zoom, leerApps = () => defectoApps(), alCambiar = () 
   async function tick() {
     if (ocupado || !hypr || !hypr.disponible) return lista;
     ocupado = true;
+    ultimoTick = ahora();
     try {
       const a = apps();
       let c = null; try { c = await clientes(); ultimosClientes = c; } catch { c = ultimosClientes; }   // hyprctl failed: keep the last window list, do not paint everything closed
@@ -224,7 +225,7 @@ function crearApps({ hypr, zoom, leerApps = () => defectoApps(), alCambiar = () 
     } finally { ocupado = false; }
     return lista;
   }
-  const iniciar = () => { if (reloj || !hypr || !hypr.disponible) return; tick().catch(() => {}); reloj = setInterval(() => tick().catch(() => {}), intervaloMs); if (reloj.unref) reloj.unref(); };
+  const iniciar = () => { if (reloj || !hypr || !hypr.disponible) return; tick().catch(() => {}); reloj = setInterval(() => { let l = false; try { l = lenta(); } catch {} if (l && ahora() - ultimoTick < lentoMs) return; tick().catch(() => {}); }, intervaloMs); if (reloj.unref) reloj.unref(); };
   const parar = () => { if (reloj) clearInterval(reloj); reloj = null; };
 
   const buscar = async (a) => estadoApps([a], await clientes(), proceso)[0];
