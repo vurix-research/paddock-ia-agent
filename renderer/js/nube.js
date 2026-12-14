@@ -12,7 +12,7 @@ import { NUBE } from './geometria.js';
 const MEDIO_ALTO = 1.75; // half the column height, in scene units
 
 export function crearNube({ lienzo, quieto }) {
-  const render = new THREE.WebGLRenderer({ canvas: lienzo, antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  const render = new THREE.WebGLRenderer({ canvas: lienzo, antialias: false, alpha: false, powerPreference: 'high-performance' });   // MSAA lives in the composer target; no preserved buffer (it forces a full-frame copy every frame)
   render.toneMapping = THREE.ACESFilmicToneMapping; render.toneMappingExposure = 1.15; // HDR: highlights roll off like film instead of clipping to a white blob
   render.setClearColor(0x000000, 1); // black: the canvas blends with 'screen' so the grid shows through
   const escena = new THREE.Scene(), camara = new THREE.PerspectiveCamera(29, 1, 0.1, 100);
@@ -37,11 +37,11 @@ export function crearNube({ lienzo, quieto }) {
     document.dispatchEvent(new Event('paddock:nube-poner'));   // lets the threads (hilos.js) re-send which notes are lit
     pedir(true);
   }
-  // Pixel ratio: at least 1.5x (supersampling: smooth lines and dots), capped for integrated GPUs; 1x while the view is zoomed
+  // Pixel ratio: at least 1.25x (supersampling: smooth lines and dots), capped for integrated GPUs; 1x while the view is zoomed
   // far out (the column is tiny) or being panned/zoomed (motion hides the softness), so a gesture costs less fill rate.
   function dprObjetivo() {
     if (gesto || vista.z < 0.4) return 1;
-    return Math.min(Math.max(devicePixelRatio || 1, 1.5), ancho * alto > 1.3e6 ? 1.5 : 2);
+    return Math.min(Math.max(devicePixelRatio || 1, 1.25), ancho * alto > 1.3e6 ? 1.25 : 1.5);   // big windows on an integrated GPU: fill rate is what freezes the board
   }
   function aplicarDpr() {
     const d = dprObjetivo(); if (d === dpr && render.getPixelRatio() === d) return false;

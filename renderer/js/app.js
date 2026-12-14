@@ -699,7 +699,9 @@ for (const b of $$('[data-abre-presets]')) b.addEventListener('click', (e) => pr
 $('#b-ajustes').addEventListener('click', alternarAjustes);
 $('#activas').addEventListener('click', alternarMapa);
 $('#b-pausa').addEventListener('click', () => alternarPausa());   // the "N active" pill opens the Pit wall
-$('#necesitan').addEventListener('click', () => saltarSiguiente());
+// The counter also counts outside cards that are not agents yet (a new Claude asking to trust its folder); the queue skips them, so jump there.
+const saltarANecesitaSuelta = () => { const c = externasUi.tarjetas().find((t) => t.estado === 'necesita' && !t.fin); if (c) saltarAExterna(c); return !!c; };
+$('#necesitan').addEventListener('click', () => saltarSiguiente() || saltarANecesitaSuelta());
 $('#retomar-todas').addEventListener('click', () => consolas.retomarTodas());
 $('#b-ayuda').addEventListener('click', () => ayuda.abrir());
 // Click on a notification: that outside card (where its answer buttons are), or the next one that needs you.

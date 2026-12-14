@@ -133,7 +133,7 @@ export function crearEquipos({ externas = () => null, nodos = () => null, mundo,
     const etq = h('div', { class: 'equipo-etq', title: S.equipos.etiquetaTitulo }, h('i', { class: 'eq-punto' }), nombre, contadores, comparar);
     const el = h('div', { class: 'equipo', 'data-eq': String(t.id) }, etq);
     mundo.prepend(el);
-    etq.addEventListener('pointerdown', (e) => arrastrarEtiqueta(e, t));
+    etq.style.touchAction = 'none'; etq.addEventListener('pointerdown', (e) => arrastrarEtiqueta(e, t));
     etq.addEventListener('contextmenu', (e) => { e.preventDefault(); abrirMenu(e, t); });
     etq.addEventListener('dblclick', (e) => { e.stopPropagation(); editarNombre(t.id); });
     const m = { el, etq, nombre, contadores, comparar };

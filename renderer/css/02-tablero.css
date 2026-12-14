@@ -25,3 +25,5 @@
 #nota-tip { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; display: flex; gap: 8px; align-items: baseline; padding: 5px 9px; border-radius: 6px; background: var(--elevado); border: 1px solid var(--borde-2); box-shadow: var(--sombra-chica); font-size: 12px; white-space: nowrap; }
 #nota-tip span { color: var(--tx-3); font-size: 11px; }
 
+/* Touchscreen: drag handles keep the finger (otherwise the browser takes it for scrolling and cancels the drag). */
+.nodo .n-cab, .nodo [data-arrastre], .nodo .borde, .nodo .asa, .nodo[data-tipo="texto"], .nodo[data-tipo="imagen"], .nodo[data-tipo="diagrama"], .nodo[data-tipo="sonando"], .nodo[data-tipo="widget"] { touch-action: none; }

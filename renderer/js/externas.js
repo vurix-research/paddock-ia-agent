@@ -385,6 +385,7 @@ export function crearExternasTarjetas({ mundo, cables, tablero, home, ajustes, a
   // ---------- move and resize (same gesture as the consoles) ----------
   // alClic: a plain click (the pointer travelled less than 5 px) on the dragged element (jump to the terminal).
   function arrastre(el, c, alMover, alClic = null) {
+    el.style.touchAction = 'none';   // a finger drags the card instead of being taken by the browser for scrolling (pointercancel)
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target.closest('button, input, textarea') || c.antes) return;
       e.preventDefault(); e.stopPropagation();

@@ -287,6 +287,7 @@ export function crearConsolas({ mundo, cables, tablero, ajustes, agentes, home, 
 
   // ---------- drag the header and enlarge from the corner ----------
   function arrastre(el, c, alMover, alSoltar) {
+    el.style.touchAction = 'none';   // a finger drags the card instead of being taken by the browser for scrolling (pointercancel)
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target.closest('button, input') || c.antes) return; // enlarged: does not move (F or double-click to go back)
       e.preventDefault(); e.stopPropagation();
