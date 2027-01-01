@@ -86,7 +86,7 @@ bind = SUPER, left, exec, sh -c '/path/to/paddock key focus left || hyprctl disp
 **Board and consoles**
 - Infinite canvas with pan, pinch and wheel zoom, workspaces as tabs, presets.
 - Consoles: Claude Code, Codex, Gemini and Shell are preset. **Add agent…** in the picker adds a known terminal agent in one click (GitHub Copilot CLI, Aider, OpenCode, Amp, Factory Droid, Cline, Kilo Code, Qwen Code, Kimi Code, Crush, Auggie, Kiro CLI, Mistral Vibe, Goose, Freebuff) and shows its official install command when it is missing; anything else is your own command in Settings. State comes from Claude's own per-session hooks (your global Claude settings are never touched) or from terminal output for other agents. Sessions come back when you reopen the app.
-- Teams (Shift-select consoles, Ctrl G), pit wall (**M**), orchestrator consoles that drive other consoles with `paddock`, relay between consoles, and laps (repeat an instruction every N minutes, when Ready, or on a pattern; a round cap is required).
+- Teams (Shift-select consoles, Ctrl G), pit wall (**M**; with **AI summaries** turned on in Settings › General › Privacy, off by default, it sends each outside Claude session's title, last 3 requests and last answer to Claude Haiku through your `claude`, using your plan), orchestrator consoles that drive other consoles with `paddock`, relay between consoles, and laps (repeat an instruction every N minutes, when Ready, or on a pattern; a round cap is required).
 - Optional whiteboard: notes, checklists, kanban, pencil, images (turn on "Show whiteboard tools" in Settings), repo diagrams exported to PNG or `.excalidraw`, and a cloud of notes from an Obsidian vault or any folder of `.md` files.
 - Claude plan meter (5-hour and weekly usage), a token chart read from your local logs, profiles for two accounts of the same CLI, and a Git chip per console (Pull, Commit, Push, always with confirmation).
 - Checkpoints per turn: when a Claude agent in a git folder finishes a turn, Paddock saves a snapshot of the working tree without touching it (`git stash create` + a ref under `refs/paddock/checkpoints/<agent>/<time>`; nothing is saved when nothing changed; if only HEAD moved, a reference to HEAD is kept; at most 20 per agent). Snapshots hold the files git **tracks**: new files git does not know yet (untracked) are not included and are never deleted by a restore. Open **Checkpoints…** from the Git chip panel to see each one with the files that differ from now, **Show diff** (the diff viewer) and **Restore…**. Restore asks first, saves your current state as a new checkpoint, then runs `git checkout <checkpoint> -- .` (tracked files only; no reset, no clean, no commit).
@@ -140,9 +140,18 @@ Most commands accept `--json`. Set `PADDOCK_CLAUDE_DIR` if your Claude folder is
 paddock-run claude
 ```
 
+The `.deb`, `.rpm` and Arch packages put `paddock-run` and `paddock` in `/usr/bin`, so they work in any terminal (a file or link of yours with that name is left alone). The AppImage cannot install commands: copy `paddock-run` out of it once with
+
+```sh
+./paddock-terminal-dashboard-x86_64.AppImage --appimage-extract resources/app.asar.unpacked/bin/paddock-run
+install -Dm755 squashfs-root/resources/app.asar.unpacked/bin/paddock-run ~/.local/bin/paddock-run
+```
+
+(`~/.local/bin` must be in your `PATH`). The `paddock` command is not available outside the board with the AppImage.
+
 Agents started this way show an "orders" badge on their card; others show "read-only".
 
 ## Configuration
 
-Settings (Ctrl ,) are saved in `~/.config/paddock-terminal-dashboard/ajustes.json` (or under `$XDG_CONFIG_HOME`). Notable options: where notes come from (a folder or Notion) and which app opens them, memory for every new agent, how new agents open (outside or inside the board), the Agents workspace (auto or a number), the terminal emulator (`auto` or a name), terminal window classes treated as Shell cards, app icons for the dock, whiteboard tools, agents, accent color and the transcriber. Board layout and other state live in the same folder.
+Settings (Ctrl ,) are saved in `~/.config/paddock-terminal-dashboard/ajustes.json` (or under `$XDG_CONFIG_HOME`). Notable options: where notes come from (a folder or Notion) and which app opens them, memory for every new agent, how new agents open (outside or inside the board), the Agents workspace (auto or a number), the terminal emulator (`auto` or a name), terminal window classes treated as Shell cards, app icons for the dock, whiteboard tools, agents, accent color, the transcriber, and under Privacy the AI summaries of the Pit wall (off by default) and the new version check (on by default). Board layout and other state live in the same folder.
 

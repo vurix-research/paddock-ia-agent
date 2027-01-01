@@ -59,13 +59,13 @@ npm start
 
 Running several terminal agents at once means switching windows to find out which one is waiting for you. Paddock puts them all on one board and tells you who is working, who needs you and who is done.
 
-It is a monitor and a shortcut, not the host. Agents run in their own terminals; if Paddock is closed or crashes, they keep running. Clicking a card takes you to the real terminal.
+It is a monitor and a shortcut. Agents in their own terminals keep running if Paddock is closed or crashes; consoles opened inside the board close with it. Clicking a card takes you to the real terminal.
 
 ## Cost
 
 Paddock is free and MIT licensed. It ships no AI of its own: each agent is the CLI you already have installed and logged in, with your own subscription or API key.
 
-There is no server, account, analytics or auto-update. Settings and boards stay in `~/.config/paddock-terminal-dashboard`. The only network use is optional: dictation through an OpenAI-compatible API you configure, Notion sync if you choose it, and the cover image of the track playing. Details in [SECURITY.md](SECURITY.md#privacy).
+There is no Paddock server, account, analytics or auto-update. Settings and boards stay in `~/.config/paddock-terminal-dashboard`. On its own it only checks GitHub for a new version (you can turn that off), reads the CI status of your repositories if you use `gh`, downloads the cover image of the track playing and, once you set them up, syncs Notion or sends phone notices. AI summaries in the Pit wall and dictation are off until you turn them on. Everything, with what is sent, is in [SECURITY.md](.github/SECURITY.md#privacy).
 
 ## Requirements
 
@@ -93,7 +93,7 @@ Agents started with `paddock-run` accept orders from the board:
 paddock-run claude
 ```
 
-The `paddock` command talks to the running app (`paddock list`, `paddock send`, `paddock jump`, `paddock back`, `paddock key ...`). Run `paddock` with no arguments for the full list.
+The `paddock` command talks to the running app (`paddock list`, `paddock send`, `paddock jump`, `paddock back`, `paddock key ...`). Run `paddock` with no arguments for the full list. The `.deb`, `.rpm` and Arch packages put `paddock` and `paddock-run` on your `PATH`; for the AppImage see the [guide](docs/guide.md).
 
 Every key, feature, command and setting is described in the [guide](docs/guide.md).
 
