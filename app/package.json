@@ -225,5 +225,12 @@
   "allowScripts": {
     "node-pty@1.1.0": true,
     "electron-winstaller@5.4.0": false
+  },
+  "overrides": {
+    "minimatch@^9.0.0": "^11.0.8",
+    "minimatch@^10.0.0": "^11.0.8",
+    "node-gyp@^12.0.0": "^13.2.0",
+    "semver@~7.7.0": "^7.8.6",
+    "tar@^7.0.0": "^8.2.1"
   }
 }
