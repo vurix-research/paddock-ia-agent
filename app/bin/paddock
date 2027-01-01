@@ -1,0 +1,11 @@
+#!/bin/sh
+# Launcher of the `paddock` command: runs main/paddock-cli.js with Electron's node. PADDOCK_EXE is set by the app in every console;
+# in any other terminal an installed package uses its own Electron, and a source checkout uses `node`.
+YO=$(readlink -f "$0" 2>/dev/null || echo "$0")   # /usr/bin/paddock is a link to this file
+DIR=$(cd "$(dirname "$YO")" && pwd)
+APP="$DIR/../../../paddock-terminal-dashboard"    # the packaged app: <app>/resources/app.asar.unpacked/bin
+[ -n "$PADDOCK_EXE" ] && [ -x "$PADDOCK_EXE" ] || PADDOCK_EXE=$APP
+if [ -f "$PADDOCK_EXE" ] && [ -x "$PADDOCK_EXE" ]; then
+  ELECTRON_RUN_AS_NODE=1 exec "$PADDOCK_EXE" "$DIR/../main/paddock-cli.js" "$@"
+fi
+exec node "$DIR/../main/paddock-cli.js" "$@"

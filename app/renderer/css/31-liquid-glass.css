@@ -1,0 +1,34 @@
+/* Liquid Glass removed (2026-12-14): the chrome is back to the glass of 20-capa-v6.css (cromo · menu · panel).
+   What is left here only maps the --lg-* names that later layers use (order bar, Radio, Fuel) onto that older material,
+   gives the new panels (.vidrio, .vidrio-panel) the same look, and keeps the opening spring of the palette. No lens. */
+:root {
+  --lg-tinte: var(--mat-cromo);
+  --lg-tinte-panel: var(--mat-panel);
+  --lg-filo: var(--brillo);
+  --lg-filo-foco: var(--brillo);
+  --lg-filo-panel: var(--brillo);
+  --lg-sombra: var(--elev-2);
+  --lg-sombra-panel: var(--elev-3);
+  --lg-fondo: var(--blur-cromo);
+  --lg-fondo-panel: var(--blur-menu);
+  --lg-quieto: var(--mat-solido);
+  --lg-solido: var(--mat-solido);
+}
+.vidrio {
+  border: 1px solid transparent;
+  background: linear-gradient(var(--mat-cromo), var(--mat-cromo)) padding-box, var(--canto) border-box;
+  -webkit-backdrop-filter: var(--blur-cromo); backdrop-filter: var(--blur-cromo);
+  box-shadow: var(--brillo), var(--elev-2);
+}
+.vidrio-panel {
+  border: 1px solid transparent;
+  background: linear-gradient(var(--mat-panel), var(--mat-panel)) padding-box, var(--canto) border-box;
+  -webkit-backdrop-filter: var(--blur-menu); backdrop-filter: var(--blur-menu);
+  box-shadow: var(--brillo), var(--elev-3);
+}
+html.sin-vidrio .vidrio, html.sin-vidrio .vidrio-panel { background: var(--mat-solido); -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* opening: a short spring (scale .96 → 1 + opacity); closing stays quick and plain */
+@keyframes vidrio-abrir { from { opacity: 0; transform: scale(0.96); } }
+.menciones:not([hidden]) { animation: vidrio-abrir var(--t-abrir) var(--resorte); transform-origin: 50% 0; }
+.flotante.paleta { animation: vidrio-abrir var(--t-abrir) var(--resorte); }
+@media (prefers-reduced-motion: reduce) { .menciones:not([hidden]), .flotante.paleta { animation: none; } }
