@@ -39,6 +39,9 @@ package() {
   install -dm755 "$pkgdir/opt/${exe}" "$pkgdir/usr/bin"
   cp -a "$dir/." "$pkgdir/opt/${exe}/"
   ln -s "/opt/${exe}/${exe}" "$pkgdir/usr/bin/${exe}"
+  # \`paddock\` and \`paddock-run\` in any terminal (pacman removes them with the package and refuses to replace another's file)
+  ln -s "/opt/${exe}/resources/app.asar.unpacked/bin/paddock" "$pkgdir/usr/bin/paddock"
+  ln -s "/opt/${exe}/resources/app.asar.unpacked/bin/paddock-run" "$pkgdir/usr/bin/paddock-run"
   install -Dm644 "$srcdir/${exe}-$pkgver.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/${exe}.png"
   install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/${exe}.desktop" <<DESKTOP
 [Desktop Entry]

@@ -81,6 +81,7 @@
       "!node_modules/onnxruntime-web/**",
       "!build/despues-empaquetar.js",
       "!build/apparmor-profile.tpl",
+      "!build/after-*.tpl",
       "build/icon.png"
     ],
     "electronFuses": {
@@ -160,11 +161,14 @@
         "!node_modules/onnxruntime-node/bin/napi-v6/{darwin,win32}/**",
         "!build/despues-empaquetar.js",
         "!build/apparmor-profile.tpl",
+        "!build/after-*.tpl",
         "build/icon.png"
       ],
       "syncDesktopName": true
     },
     "deb": {
+      "afterInstall": "build/after-install.tpl",
+      "afterRemove": "build/after-remove.tpl",
       "depends": [
         "libgtk-3-0",
         "libnotify4",
@@ -188,6 +192,8 @@
     "onNodeModuleFile": "build/keep-node-files.js",
     "afterPack": "build/despues-empaquetar.js",
     "rpm": {
+      "afterInstall": "build/after-install.tpl",
+      "afterRemove": "build/after-remove.tpl",
       "depends": [
         "libgtk-3.so.0()(64bit)",
         "libnotify.so.4()(64bit)",
@@ -209,10 +215,10 @@
     }
   },
   "author": "Vurix Research <contact@vurix.site>",
-  "homepage": "https://github.com/vurix-research/paddock-ia-agent",
+  "homepage": "https://github.com/vurix-research/paddock-linux",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vurix-research/paddock-ia-agent.git"
+    "url": "git+https://github.com/vurix-research/paddock-linux.git"
   },
   "allowScripts": {
     "node-pty@1.1.0": true,
