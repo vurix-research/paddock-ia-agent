@@ -90,8 +90,19 @@ jobs:
         with:
           name: paquetes
           path: paquetes
+      # openSUSE Leap 15.6: zypper downloads the huge update list of repo-sle-update and the job ran into its time limit.
+      # The base repository is enough to install Paddock, so the others are turned off first (some may not exist).
+      - name: Faster repository lists (openSUSE Leap)
+        if: matrix.imagen == 'opensuse/leap:15.6'
+        shell: sh
+        timeout-minutes: 2
+        run: |
+          for r in repo-sle-update repo-update repo-update-non-oss repo-non-oss repo-backports-update repo-openh264; do
+            zypper --non-interactive mr -d "$r" || true
+          done
       - name: Install (${{ matrix.tipo }})
         shell: sh
+        timeout-minutes: 10
         run: |
           set -e
           case "${{ matrix.tipo }}" in
@@ -110,9 +121,11 @@ jobs:
           esac
       - name: No missing libraries, node-pty runs a real pty
         shell: sh
+        timeout-minutes: 3
         run: |
           set -e
           echo "App in $DIR"
+          case "${{ matrix.tipo }}" in deb|rpm) command -v paddock paddock-run; if command -v python3 >/dev/null; then paddock-run --help; fi ;; esac   # the commands the guide names are on the PATH
           if ldd "$DIR/paddock-terminal-dashboard.bin" | grep "not found"; then exit 1; fi
           for f in $(find "$DIR/resources/app.asar.unpacked" -name '*.node' | grep -v -e darwin -e win32 -e arm64); do
             if ldd "$f" 2>&1 | grep -E "not found|GLIBC_[0-9.]+' not found"; then echo "BROKEN: $f"; exit 1; fi
@@ -125,6 +138,7 @@ jobs:
             setTimeout(() => { console.error('pty timeout'); process.exit(1); }, 10000);"
       - name: Opens its window (X11 on Xvfb)
         shell: sh
+        timeout-minutes: 8
         run: |
           set -e
           if command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get install -y xvfb xdotool imagemagick >/dev/null
