@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/vurix-research/paddock-linux/blob/main/.github/SECURITY.md
     about: Please report it privately by email, not as an issue.
   - name: Website
-    url: https://paddock-ai-terminal.vercel.app
+    url: https://paddock.vurix.site
     about: What Paddock does, with short videos of every feature.
