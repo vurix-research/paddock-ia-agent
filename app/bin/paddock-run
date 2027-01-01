@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""paddock-run <comando> [argumentos...]   (Python 3, solo biblioteca estandar; Linux y macOS)
+"""paddock-run <command> [arguments...]   (Python 3, standard library only; Linux and macOS)
 
-Corre el comando en su propia pseudo-terminal DENTRO de la terminal actual, de forma transparente (modo raw en la
-terminal de afuera, se restaura al salir; tamano y SIGWINCH reenviados; codigo de salida y senales pasan tal cual).
-Ademas escucha en un socket unix  $XDG_RUNTIME_DIR/paddock-run/<pid-del-hijo>.sock  (carpeta 0700, socket 0600) y acepta
-lineas JSON:
-    {"type":"text","text":"..."}   escribe el texto en la pty y, ~120 ms despues, "\\r" (enviar)
-    {"type":"keys","data":"..."}   escribe los bytes tal cual
-Cada linea recibe {"ok":true} (o {"ok":false,"error":"..."}).
-Paddock NO hace falta para que esto funcione: si Paddock se cae, el agente sigue corriendo.
+Runs the command in its own pseudo-terminal INSIDE the current terminal, transparently (the outer terminal goes into raw
+mode and is restored on exit; size and SIGWINCH are forwarded; exit code and signals pass through).
+It also listens on a unix socket  $XDG_RUNTIME_DIR/paddock-run/<child pid>.sock  (folder 0700, socket 0600) and accepts
+JSON lines:
+    {"type":"text","text":"..."}   writes the text into the pty and, ~120 ms later, "\\r" (send)
+    {"type":"keys","data":"..."}   writes the bytes as they are
+Each line gets {"ok":true} (or {"ok":false,"error":"..."}).
+Paddock is NOT needed for this to work: if Paddock goes away, the agent keeps running.
 """
 import errno, fcntl, json, os, pty, select, signal, socket, stat, struct, sys, termios, time, tty
 
@@ -35,7 +35,7 @@ def carpeta_sockets():
         pass
     st = os.lstat(d)
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
-        raise OSError('carpeta de sockets insegura: ' + d)
+        raise OSError('unsafe socket folder: ' + d)
     if stat.S_IMODE(st.st_mode) != 0o700:
         os.chmod(d, 0o700)
     return d
@@ -140,12 +140,12 @@ def procesar_linea(linea, entrada):
     try:
         m = json.loads(linea)
         if not isinstance(m, dict):
-            raise ValueError('se esperaba un objeto JSON')
+            raise ValueError('expected a JSON object')
         tipo = m.get('type')
         if tipo == 'text':
             t = m.get('text')
             if not isinstance(t, str):
-                raise ValueError('falta "text"')
+                raise ValueError('missing "text"')
             # no control characters (except tab and newline), and sent as a bracketed paste: several lines do not get sent too early
             t = ''.join(ch for ch in t.replace('\r\n', '\n').replace('\r', '\n') if ch in '\t\n' or (ord(ch) >= 32 and ord(ch) != 127 and not 0x80 <= ord(ch) < 0xa0))
             ahora = time.monotonic()
@@ -154,10 +154,10 @@ def procesar_linea(linea, entrada):
         elif tipo == 'keys':
             t = m.get('data')
             if not isinstance(t, str):
-                raise ValueError('falta "data"')
+                raise ValueError('missing "data"')
             entrada.agregar(t.encode('utf-8'), time.monotonic())
         else:
-            raise ValueError('tipo desconocido')
+            raise ValueError('unknown type')
         return b'{"ok":true}\n'
     except Exception as e:  # noqa: BLE001
         return (json.dumps({'ok': False, 'error': str(e)}) + '\n').encode()
@@ -165,7 +165,7 @@ def procesar_linea(linea, entrada):
 
 def main(argv):
     if not argv or argv[0] in ('-h', '--help'):
-        sys.stderr.write('uso: paddock-run COMANDO [ARGUMENTOS...]\n')
+        sys.stderr.write('usage: paddock-run COMMAND [ARGUMENTS...]\n')
         return 2 if not argv else 0
     ttyin = os.isatty(0)
     pid, maestro = pty.fork()
@@ -173,7 +173,7 @@ def main(argv):
         try:
             os.execvp(argv[0], argv)
         except OSError as e:
-            os.write(2, ('paddock-run: no se pudo ejecutar %s: %s\n' % (argv[0], e.strerror)).encode())
+            os.write(2, ('paddock-run: could not run %s: %s\n' % (argv[0], e.strerror)).encode())
         os._exit(127)
 
     ruta = None
@@ -196,7 +196,7 @@ def main(argv):
         servidor.listen(8)
         servidor.setblocking(False)
     except OSError as e:
-        sys.stderr.write('paddock-run: sin socket de ordenes (%s); sigue sin el\r\n' % e)
+        sys.stderr.write('paddock-run: no order socket (%s); continuing without it\r\n' % e)
         servidor = None
         ruta = None
 

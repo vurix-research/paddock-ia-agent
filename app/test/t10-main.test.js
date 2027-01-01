@@ -49,7 +49,7 @@ test('paddock-run: no Paddock needed (python stdlib only), exit code and a missi
   const code = await new Promise((ok) => execFile('python3', [path.join(RAIZ, 'bin', 'paddock-run'), 'sh', '-c', 'exit 3'], { env: { ...process.env, XDG_RUNTIME_DIR: run } }, (e) => ok(e ? e.code : 0)));
   assert.strictEqual(code, 3);
   const malo = await new Promise((ok) => execFile('python3', [path.join(RAIZ, 'bin', 'paddock-run'), 'no-such-command-xyz'], { env: { ...process.env, XDG_RUNTIME_DIR: run } }, (e, so, se) => ok({ code: e ? e.code : 0, se: so + se })));
-  assert.strictEqual(malo.code, 127); assert.match(malo.se, /no se pudo ejecutar/);
+  assert.strictEqual(malo.code, 127); assert.match(malo.se, /could not run/);
   assert.deepStrictEqual(fs.readdirSync(path.join(run, 'paddock-run')).filter((n) => n.endsWith('.sock')), [], 'nothing left behind');
   const fuente = fs.readFileSync(path.join(RAIZ, 'bin', 'paddock-run'), 'utf8');
   assert.ok(fs.statSync(path.join(RAIZ, 'bin', 'paddock-run')).mode & 0o100, 'executable');
