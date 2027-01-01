@@ -113,7 +113,7 @@ export const S = {
   // ---- phone notice (Settings › General; main/aviso-celular.js)
   celular: {
     titulo: 'Notice on your phone',
-    activar: 'Notify my phone', activarAyuda: 'A message when an agent needs you or fails and you are away. Off: nothing leaves this computer.',
+    activar: 'Notify my phone', activarAyuda: 'A message when an agent needs you or fails and you are away. Off: no notice is sent.',
     canal: 'Send it through', canalAyuda: 'ntfy needs no account: install the ntfy app and subscribe to your topic.',
     ntfyTema: 'ntfy topic', ntfyTemaAyuda: 'Subscribe to this same name in the ntfy app. Anyone who knows it can read your notices: keep it hard to guess.', ntfyNuevo: 'New one',
     ntfyServidor: 'ntfy server', ntfyServidorAyuda: 'Leave it as it is unless you run your own.',
