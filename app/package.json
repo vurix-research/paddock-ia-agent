@@ -210,7 +210,9 @@
       "appArmorProfile": "build/apparmor-profile.tpl",
       "fpm": [
         "--rpm-rpmbuild-define",
-        "_build_id_links none"
+        "_build_id_links none",
+        "--rpm-posttrans",
+        "build/after-posttrans.tpl"
       ]
     }
   },
