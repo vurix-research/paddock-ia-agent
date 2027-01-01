@@ -367,6 +367,9 @@ else {
     session.defaultSession.on('will-download', (ev) => ev.preventDefault());   // the page never downloads anything
     session.defaultSession.setPermissionRequestHandler((_wc, permiso, ok, detalles) => ok(soloMicrofono(permiso, detalles) && String(detalles.requestingUrl || '').startsWith('file://')));
     session.defaultSession.setPermissionCheckHandler((_wc, permiso, _origen, detalles) => permiso === 'media' && detalles.mediaType === 'audio');
+    // Chromium's spell checker fetches its dictionary from Google on start, even with `spellcheck: false` in the window: it is off
+    // in every session the app uses (Paddock has no spell checking).
+    for (const s of [session.defaultSession, session.fromPartition(VISTA.PARTICION)]) { s.setSpellCheckerEnabled(false); if (process.platform !== 'darwin') s.setSpellCheckerLanguages([]); }
     // Preview cards: their own in-memory session with no permissions at all; every guest page is locked to this machine.
     VISTA.blindarSesion(session.fromPartition(VISTA.PARTICION), { archivos: archivosVista, esquema: VA.ESQUEMA });
     const fueraVista = (u) => { if (PADDOCK_PRUEBA) (global.__vistaFuera ||= []).push(u); else shell.openExternal(u); };   // the tests never open a browser
