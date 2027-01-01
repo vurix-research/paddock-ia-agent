@@ -629,7 +629,7 @@ function encuadreDeArranque() {
   setTimeout(fin, 6000);
 }
 presets = crearPresets({ consolas, espacios, tablero, selector, equipos, encuadrar: () => encuadrarTodo() });
-mapa = crearMapa({ consolas, espacios, equipos, home, alIr: (c) => (externasUi.tarjetas().includes(c) ? saltarAExterna(c) : consolas.irA(c)), loops, externas: externasUi, alOrdenar: () => ordenarTablero() });
+mapa = crearMapa({ consolas, espacios, equipos, home, alIr: (c) => (externasUi.tarjetas().includes(c) ? saltarAExterna(c) : consolas.irA(c)), loops, externas: externasUi, alOrdenar: () => ordenarTablero(), resumenActivo: () => estado.ajustes.resumenIA === true });
 // Radio: every pending permission or question in one tray, answered without opening the terminal. Keys go by the road each card already
 // uses: the pty of a Paddock console, paddock-run for an outside session.
 const carpetaCorta = (r) => String(r || '').replace(/\/+$/, '').split('/').pop() || '';

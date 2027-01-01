@@ -32,7 +32,7 @@ function mensajeDe(c) {
   return '';
 }
 
-export function crearMapa({ consolas, espacios, equipos, home, alIr, loops = null, externas = null, alOrdenar = null }) {
+export function crearMapa({ consolas, espacios, equipos, home, alIr, loops = null, externas = null, alOrdenar = null, resumenActivo = () => false }) {
   let abierto = false, reloj = 0, filtro = '';
   const previo = new Map(), sinVer = new Set();
   let porCarpetaN = new Map();
@@ -79,7 +79,7 @@ export function crearMapa({ consolas, espacios, equipos, home, alIr, loops = nul
     return { titulo: (i.c && i.c.tarea) || '', pedidos, respuesta };
   }
   function resumir(i) {
-    if (!i.externa || typeof window === 'undefined' || !window.paddock || !window.paddock.resumen) return;
+    if (!resumenActivo() || !i.externa || typeof window === 'undefined' || !window.paddock || !window.paddock.resumen) return;
     const d = datosResumen(i);
     if (!d) return;
     const clave = JSON.stringify(d), claveP = JSON.stringify(d.pedidos), viejo = resumenes.get(i.id);
@@ -91,6 +91,8 @@ export function crearMapa({ consolas, espacios, equipos, home, alIr, loops = nul
       nuevo.p = x.p; nuevo.r = x.r; firma = ''; pintar();
     }).catch(() => {});
   }
+  // With the setting off, nothing made before is shown: the row falls back to the request itself.
+  const resumenDe = (id) => (resumenActivo() && resumenes.get(id)) || {};
   const agrupar = (xs) => agruparMapa(xs, filtro);
   const grupos = () => agrupar(items());
 
@@ -99,7 +101,7 @@ export function crearMapa({ consolas, espacios, equipos, home, alIr, loops = nul
     const enCasa = String(i.carpeta || '').replace(/\/+$/, '') === String(home || '').replace(/\/+$/, '');
     const sub = (i.externa ? [i.c && i.c.tarea, enCasa ? '' : base(i.carpeta), espacios.lista.length > 1 ? i.espacio : '']
       : [i.agente + (i.rol ? ` · ${i.rol}` : ''), base(i.carpeta) || '/', espacios.lista.length > 1 ? i.espacio : '']).filter(Boolean).join(' · ') || S.mapa.sinTitulo;
-    const rs = resumenes.get(i.id) || {};
+    const rs = resumenDe(i.id);
     const pedido = rs.p || i.pedido, respuesta = i.estado !== 'trabajando' && rs.r;
     const juntas = porCarpetaN.get(String(i.carpeta || '').replace(/\/+$/, '')) || 0;
     return h('button', { class: 'mapa-fila' + (i.externa ? ' externa' : '') + (i.sinVer ? ' sin-ver' : ''), 'data-id': String(i.id), 'data-estado': i.estado, title: `${S.mapa.ir(i.nombre)} — ${corta(i.carpeta, home)}`, on: { click: () => { visto(i.id); firma = ''; alIr(i.c); } } },
@@ -145,7 +147,7 @@ export function crearMapa({ consolas, espacios, equipos, home, alIr, loops = nul
     total.textContent = S.mapa.total(todos.length, espacios.lista.length);
     // Rows are rebuilt only when something changed; otherwise just the "time in state" labels tick (so clicks never get lost).
     const ls = filasLoops();
-    const f = JSON.stringify([filtro, ls.map(({ l, c }) => [l.id, l.estado, l.fase, l.vueltas, l.tope, l.motivo, l.ultimoObjetivo, c ? c.nombre : '']), gs.map((g) => g.items.map((i) => [i.id, i.estado, i.nombre, i.rol, i.equipo, i.espacio, i.mensaje, i.pedido, i.carpeta, i.sinVer, (resumenes.get(i.id) || {}).p, (resumenes.get(i.id) || {}).r, i.c && i.c.tarea, porCarpetaN.get(String(i.carpeta || '').replace(/\/+$/, '')) || 0]))]);
+    const f = JSON.stringify([filtro, ls.map(({ l, c }) => [l.id, l.estado, l.fase, l.vueltas, l.tope, l.motivo, l.ultimoObjetivo, c ? c.nombre : '']), gs.map((g) => g.items.map((i) => [i.id, i.estado, i.nombre, i.rol, i.equipo, i.espacio, i.mensaje, i.pedido, i.carpeta, i.sinVer, resumenDe(i.id).p, resumenDe(i.id).r, i.c && i.c.tarea, porCarpetaN.get(String(i.carpeta || '').replace(/\/+$/, '')) || 0]))]);
     if (f === firma) { for (const g of gs) for (const i of g.items) { const t = cuerpo.querySelector(`.mapa-fila[data-id="${i.id}"] time`); if (t) t.textContent = duracion(ahora - i.desde); } return; }
     firma = f;
     const seccionLoops = ls.length ? h('section', { class: 'mapa-grupo mapa-loops', 'data-grupo': 'loops' },

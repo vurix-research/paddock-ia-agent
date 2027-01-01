@@ -25,7 +25,7 @@ test('resumen: no tools, hooks, MCP or saved session; text by stdin; same text a
     llamadas++; envVisto = op.env;
     return { stdin: { end: (t) => { entrada = t; setImmediate(() => cb(null, 'P: Pide algo.\nR: Hizo algo.')); } } };
   };
-  const r = crearResumen({ ejecutar, env: () => ({ PATH: '/bin', CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'x' }) });
+  const r = crearResumen({ activo: () => true, ejecutar, env: () => ({ PATH: '/bin', CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'x' }) });
   const d = { titulo: 't', pedidos: ['hola'], respuesta: 'chau' };
   assert.deepStrictEqual(await r.pedir(d), { p: 'Pide algo.', r: 'Hizo algo.' });
   await r.pedir(d);
@@ -34,8 +34,36 @@ test('resumen: no tools, hooks, MCP or saved session; text by stdin; same text a
   assert.ok(!('CLAUDECODE' in envVisto) && !('CLAUDE_CODE_ENTRYPOINT' in envVisto), 'a nested-session variable does not leak');
 
   let n2 = 0;
-  const falta = crearResumen({ ejecutar: (c, a, o, cb) => { n2++; const e = new Error('no'); e.code = 'ENOENT'; setImmediate(() => cb(e)); return { stdin: { end() {} } }; } });
+  const falta = crearResumen({ activo: () => true, ejecutar: (c, a, o, cb) => { n2++; const e = new Error('no'); e.code = 'ENOENT'; setImmediate(() => cb(e)); return { stdin: { end() {} } }; } });
   assert.strictEqual(await falta.pedir(d), null);
   assert.strictEqual(await falta.pedir({ ...d, respuesta: 'otra' }), null);
   assert.strictEqual(n2, 1);
+});
+
+test('resumen: off by default, and off means no program runs (also for what was already waiting)', async () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const A = require('../main/ajustes');
+  assert.strictEqual(A.DEFECTO.resumenIA, false);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'resumen-'));
+  assert.strictEqual(A.leerAjustes(dir).resumenIA, false, 'a new install has it off');
+  assert.strictEqual(A.limpiar({ resumenIA: 'yes' }).resumenIA, false);
+
+  const d = { titulo: 't', pedidos: ['hola'], respuesta: 'chau' };
+  let llamadas = 0; const pendientes = [];
+  const ejecutar = (c, a, o, cb) => { llamadas++; pendientes.push(cb); return { stdin: { end() {} } }; };
+  assert.strictEqual(await crearResumen({ ejecutar }).pedir(d), null);
+  const segunAjustes = crearResumen({ ejecutar, activo: () => A.leerAjustes(dir).resumenIA });
+  assert.strictEqual(await segunAjustes.pedir(d), null);
+  assert.strictEqual(llamadas, 0);
+
+  A.guardarAjustes(dir, { resumenIA: true });
+  const r = crearResumen({ ejecutar, activo: () => A.leerAjustes(dir).resumenIA, max: 1 });
+  const primero = r.pedir(d), enCola = r.pedir({ ...d, respuesta: 'otra' });
+  assert.strictEqual(llamadas, 1);
+  A.guardarAjustes(dir, { resumenIA: false });
+  pendientes[0](null, 'P: Algo.\nR: -');
+  assert.deepStrictEqual(await primero, { p: 'Algo.', r: '' });
+  assert.strictEqual(await enCola, null);
+  assert.strictEqual(llamadas, 1, 'the queued one did not run');
+  fs.rmSync(dir, { recursive: true, force: true });
 });

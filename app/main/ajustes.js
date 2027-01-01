@@ -33,6 +33,8 @@ const DEFECTO = Object.freeze({
   notasComando: '',    // when notasApp = 'comando': the command, with {file} where the path goes ("logseq {file}")
   voz: { modo: 'off', comando: '', url: 'https://api.openai.com/v1', modelo: 'whisper-1', idioma: '' }, // dictation (the API key is NOT here, see voz.js)
   avisoCelular: require('./aviso-celular').limpiar(null), // phone notice: off by default; no secret here (see aviso-celular.js)
+  resumenIA: false,    // Pit wall summaries by Claude Haiku: sends requests and answers to Anthropic on the user's plan, so off until asked for
+  buscarVersion: true, // ask GitHub for the latest release (shortly after start and every 6 h)
   bienvenida: false,   // the welcome screen was shown (or skipped)
   apps: APPS.APPS_DEFECTO, // the app icons of the dock (common apps the user has installed): see apps.js
   appsVersion: APPS.VERSION_DEFECTOS, // version of the defaults the apps list was last migrated to (new defaults are added once)
@@ -124,6 +126,8 @@ function limpiar(o) {
   if (Number.isInteger(o.interfazVersion) && o.interfazVersion >= 0 && o.interfazVersion < 100) a.interfazVersion = o.interfazVersion;
   if (typeof o.pantalla === 'string') a.pantalla = a.pantallas.some((x) => x.nombre === o.pantalla.trim()) ? o.pantalla.trim() : '';
   if (typeof o.bienvenida === 'boolean') a.bienvenida = o.bienvenida;
+  if (typeof o.resumenIA === 'boolean') a.resumenIA = o.resumenIA;
+  if (typeof o.buscarVersion === 'boolean') a.buscarVersion = o.buscarVersion;
   if (typeof o.memoriaAuto === 'boolean') a.memoriaAuto = o.memoriaAuto;
   if (o.fuenteNotas === 'carpeta' || o.fuenteNotas === 'notion') a.fuenteNotas = o.fuenteNotas;
   if (require('./abrir-notas').APPS_NOTAS.includes(o.notasApp)) a.notasApp = o.notasApp;

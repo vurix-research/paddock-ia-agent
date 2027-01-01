@@ -1,6 +1,7 @@
 // One-sentence summaries for the Pit wall: what you asked an agent and what it answered. Made by Claude Haiku through the
 // user's own `claude` command (their plan, no API key here). Never a shell: execFile with fixed arguments, and the
 // conversation goes in through stdin. No tools, no hooks, no MCP servers, nothing saved as a session.
+// Off unless `activo()` says so (Settings, off by default): the conversation leaves the computer and uses the user's plan.
 const { execFile } = require('child_process');
 const crypto = require('crypto');
 const os = require('os');
@@ -34,13 +35,15 @@ function leerSalida(out) {
   return p ? { p: recorte(p, 160), r: recorte(r, 180) } : null;
 }
 
-function crearResumen({ comando = () => 'claude', env = () => process.env, ejecutar = execFile, max = 2 } = {}) {
+function crearResumen({ activo = () => false, comando = () => 'claude', env = () => process.env, ejecutar = execFile, max = 2 } = {}) {
   const cache = new Map();   // hash of the text → Promise<{ p, r } | null> (a failure is kept too: the same text is not retried)
   let activos = 0, sinComando = false;
   const cola = [];
-  function correr(texto) {
+  function correr(texto, clave) {
     return new Promise((listo) => {
       const ir = () => {
+        // turned off while it was waiting in the queue: nothing runs, and the text can be asked again later
+        if (!activo()) { cache.delete(clave); const sig = cola.shift(); if (sig) sig(); listo(null); return; }
         activos++;
         const e = { ...env() };
         for (const k of Object.keys(e)) if (k.startsWith('CLAUDE_CODE_') || k === 'CLAUDECODE' || k.startsWith('ELECTRON_')) delete e[k];
@@ -57,13 +60,15 @@ function crearResumen({ comando = () => 'claude', env = () => process.env, ejecu
     });
   }
   function pedir(datos) {
-    if (sinComando) return Promise.resolve(null);
+    if (!activo() || sinComando) return Promise.resolve(null);
     const texto = armarTexto(datos);
     if (!texto) return Promise.resolve(null);
     const k = crypto.createHash('sha1').update(texto).digest('hex');
     if (!cache.has(k)) {
       if (cache.size >= MAX_CACHE) cache.delete(cache.keys().next().value);
-      cache.set(k, correr(texto));
+      const p = correr(texto, k);
+      cache.set(k, p);
+      return p;
     }
     return cache.get(k);
   }

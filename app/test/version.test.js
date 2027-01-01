@@ -15,3 +15,18 @@ test('version: compares x.y.z, ignores pre-releases, drafts and foreign links', 
   assert.equal(V.nuevaDe('0.1.5', { ...rel, html_url: 'https://evil.example/x' }).url, V.URL_RELEASES + 'latest');
   assert.equal(V.nuevaDe('0.1.5', null), null);
 });
+
+test('version: asks the releases of this repository, and nothing at all when turned off', async () => {
+  const A = require('../main/ajustes');
+  assert.equal(A.DEFECTO.buscarVersion, true);
+  assert.equal(A.limpiar({ buscarVersion: false }).buscarVersion, false);
+  assert.equal(V.URL_API, 'https://api.github.com/repos/vurix-research/paddock-linux/releases/latest');
+  const pedidos = [];
+  const traer = async (u) => { pedidos.push(u); return { ok: true, json: async () => ({ tag_name: 'v9.0.0' }) }; };
+  let activo = false;
+  assert.equal(await V.revisar({ activo: () => activo, traer, actual: '0.1.0' }), null);
+  assert.deepEqual(pedidos, []);
+  activo = true;
+  assert.equal((await V.revisar({ activo: () => activo, traer, actual: '0.1.0' })).version, '9.0.0');
+  assert.deepEqual(pedidos, [V.URL_API]);
+});

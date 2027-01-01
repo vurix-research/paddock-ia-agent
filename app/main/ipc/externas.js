@@ -19,6 +19,7 @@ function registrar(ctx) {
   manejar('externas:lista', () => externas.lista());
   manejar('externas:vista', (id) => externas.vistaDe(String(id)));
   // Pit wall: what you asked and what the agent answered, one sentence each (Claude Haiku through the user's `claude`).
+  // `resumenes` answers null without running anything while the setting is off.
   manejar('resumen:pedir', (d) => resumenes.pedir({ titulo: String((d && d.titulo) || ''), pedidos: Array.isArray(d && d.pedidos) ? d.pedidos.map(String).slice(-3) : [], respuesta: String((d && d.respuesta) || '') }));
   // A board block of an app (ap-<app id>): brought like a dock click (out of a scratchpad, focused, never maximized).
   manejar('externas:ir', async (id) => {

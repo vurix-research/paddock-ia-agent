@@ -55,7 +55,7 @@ nativeTheme.themeSource = 'dark';
 
 let ventana = null;
 let pathTexto = G.armarPath();
-const resumenes = crearResumen({ comando: () => G.buscarComando('claude', pathTexto) || 'claude', env: () => ({ ...process.env, PATH: pathTexto }) });
+const resumenes = crearResumen({ activo: () => A.leerAjustes(app.getPath('userData')).resumenIA, comando: () => G.buscarComando('claude', pathTexto) || 'claude', env: () => ({ ...process.env, PATH: pathTexto }) });
 let dejarDeMirar = () => {};
 let servidorHooks = null;   // { ruta, cerrar } of the socket where hook.js events arrive
 let vigiaCoord = null;      // watcher of the claude-coord files (consoles working in the same repo)
